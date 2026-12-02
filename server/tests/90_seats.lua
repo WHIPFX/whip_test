@@ -717,6 +717,20 @@ RegisterTestModule({
             end,
         },
         {
+            name = 'Everyone Out takes out the tester and the NPC at the wheel, by their doors',
+            fn = function(source, ctx)
+                local list = { { k = 'i', t = 'warpIn', car = 'car', seat = 'driver' } }
+                local carList = { { k = 'w', t = 'wait', sec = 4 }, { k = 'o', t = 'everyoneOut', giveUp = 15 }, { k = 'x', t = 'wait', sec = 2 } }
+                local r, carNet, itNet = startSeated(source, ctx, seatDoc(list, carList, 3, 4), 0)
+                assertNotNil(npcUntil(source, itNet, function(x) return x.inVehicle == carNet and x.seat == -1 end, 10000),
+                    'it sat at the wheel')
+                assertTrue(waitSeat(source, { net = carNet }, 0, 5000) ~= nil, 'the tester sat beside it')
+                assertTrue(waitOut(source, 20000), 'the tester got out')
+                assertNotNil(npcUntil(source, itNet, function(x) return not x.inVehicle end, 10000), 'and so did it')
+                finished(DK.over(r.runId, 40000))
+            end,
+        },
+        {
             name = 'Force Player(s) Change Vehicle Seat moves the tester from the wheel to the front right',
             fn = function(source, ctx)
                 local car = DK.car('car', (function() local a = DK.at(6, 0, DK.FIELD.heading) a.z = a.z + 0.5 return a end)())

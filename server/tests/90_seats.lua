@@ -682,15 +682,16 @@ RegisterTestModule({
         {
             name = 'Get Out of a moving vehicle, it jumps out: out while the car still goes',
             fn = function(source, ctx)
-                local list = { { k = 'i', t = 'warpIn', car = 'car', seat = 'front passenger' }, { k = 'w', t = 'wait', sec = 1 },
+                local list = { { k = 'i', t = 'warpIn', car = 'car', seat = 'front passenger' }, { k = 'w', t = 'wait', sec = 3 },
                                { k = 'o', t = 'getOut', leaving = 'it jumps out', giveUp = 20 } }
                 local carList = { { k = 's', t = 'speedTo', speed = 40, sec = 6 } }
                 local r, carNet, itNet = startSeated(source, ctx, seatDoc(list, carList, 3, 6), nil)
                 local car = DK.until_(source, { net = carNet }, function(x) return (x.speed or 0) > 4.0 end, 10000)
                 assertNotNil(car, 'the car got going')
-                local o = npcUntil(source, itNet, function(x) return not x.inVehicle end, 10000)
-                assertNotNil(o, 'it got out')
+                local o, last = DK.until_(source, { net = itNet }, function(x) return not x.inVehicle end, 10000)
                 local c = DK.look(source, { net = carNet })
+                assertNotNil(o, ('it got out (it is in %s, seat %s; the car at %.1f m/s)'):format(tostring(last and last.inVehicle),
+                    tostring(last and last.seat), c and c.speed or -1))
                 assertTrue(c ~= nil and (c.speed or 0) > 1.0, ('while the car still went (%.1f m/s)'):format(c and c.speed or -1))
                 finished(DK.over(r.runId, 40000))
             end,

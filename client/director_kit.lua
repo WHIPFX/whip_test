@@ -5,7 +5,7 @@
 -- Each ask is answered once, with plain data: where the tester is put, the ground's height, and what this game
 -- sees of a thing a run made (its entity by netId, or a local prop by its model near a point). Every read is
 -- guarded: one this game cannot make answers nil, and the test says so. The seat modules (server/tests/90_seats.lua)
--- also ask it to go for a car's wheel as F does, and to press the vehicle exit.
+-- also ask it to go for a car's wheel as F does, to press the vehicle exit, and whether that exit is held off.
 
 local ASK = {}
 
@@ -183,8 +183,17 @@ ASK.tryWheel = function(a)
     if not yes(NetworkDoesNetworkIdExist(a.net)) then return { ok = false, why = 'no such car here' } end
     local veh = NetworkGetEntityFromNetworkId(a.net)
     if veh == 0 then return { ok = false, why = 'no such car here' } end
-    TaskEnterVehicle(PlayerPedId(), veh, 10000, -1, 1.0, 1, 0)
+    -- (1: carry on if interrupted; 8: pull out whoever sits there, as F does.)
+    TaskEnterVehicle(PlayerPedId(), veh, 10000, -1, 1.0, 1 | 8, 0)
     return { ok = true }
+end
+
+--- Is the vehicle exit (F / Y, control 75) held off by a block now? whip_core's own answer (IsControlBlocked): a
+--- control another resource disables one frame at a time cannot be read back here.
+ASK.exitBlocked = function()
+    local ok, blocked = pcall(function() return exports.whip_core:IsControlBlocked(75) end)
+    if not ok then return { error = tostring(blocked) } end
+    return { blocked = blocked == true }
 end
 
 --- The tester presses the vehicle exit (F / Y, control 75) as a player does, for a few frames: whether they are still

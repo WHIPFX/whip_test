@@ -117,7 +117,7 @@ TestSections = {
             'Director API', 'Director: Check', 'Director: Flow', 'Director: Endings', 'Director: Live Runs',
             'Director: Player Cards', 'Director: World Things', 'Director: Goals', 'Director: Conversations',
             'Director: Fail Conditions', 'Director: NPC Tasks', 'Director: Car & Prop Tasks', 'Director: Security',
-            'Director: Fixed Weapons',
+            'Director: Fixed Weapons', 'Director: Animated Props', 'Client: Animated Props',
         },
     },
     {

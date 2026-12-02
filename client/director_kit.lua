@@ -5,7 +5,8 @@
 -- Each ask is answered once, with plain data: where the tester is put, the ground's height, and what this game
 -- sees of a thing a run made (its entity by netId, or a local prop by its model near a point). Every read is
 -- guarded: one this game cannot make answers nil, and the test says so. The seat modules (server/tests/90_seats.lua)
--- also ask it to go for a car's wheel as F does, to press the vehicle exit, and whether that exit is held off.
+-- also ask it to go for a car's wheel as F does, to press the vehicle exit, and whether that exit is held off; the
+-- animated prop modules (server/tests/91_anim_props.lua) what a ped is playing.
 
 local ASK = {}
 
@@ -215,6 +216,22 @@ ASK.command = function(a)
     if type(a) ~= 'table' or type(a.line) ~= 'string' or a.line == '' then return { ok = false, why = 'no command' } end
     ExecuteCommand(a.line)
     return { ok = true }
+end
+
+--- What a ped plays (the tester, or one by its netId: `net`): whether it is in a scenario, and which of `clips` (a
+--- dictionary's clip names) it is playing. { exists, scenario, playing = clip or false }.
+ASK.animState = function(a)
+    a = type(a) == 'table' and a or {}
+    local ped = a.net and entityOf({ net = a.net }) or PlayerPedId()
+    if ped == 0 or not yes(DoesEntityExist(ped)) then return { exists = false } end
+    local out = { exists = true, scenario = yes(safe(IsPedActiveInScenario, ped)) == true, playing = false }
+    for _, clip in ipairs(type(a.clips) == 'table' and a.clips or {}) do
+        if type(a.dict) == 'string' and yes(safe(IsEntityPlayingAnim, ped, a.dict, clip, 3)) then
+            out.playing = clip
+            break
+        end
+    end
+    return out
 end
 
 RegisterNetEvent('whip_test:dk:ask', function(token, what, args)

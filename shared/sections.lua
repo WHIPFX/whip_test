@@ -65,9 +65,9 @@ TestSections = {
     },
     {
         id = 'seats', label = 'Seats', icon = '💺',
-        desc = 'The seat engine: players and peds put into seats, moved, taken out and held there, and the Director tasks and cards on it',
+        desc = 'The seat engine: players and peds put into seats, moved, taken out and held there, the Director tasks and cards on it, and what else in whip uses it (admin, zones, claims)',
         modules = {
-            'Seat Engine', 'Director: Seats',
+            'Seat Engine', 'Director: Seats', 'Seat Engine: Who Uses It',
         },
     },
     {

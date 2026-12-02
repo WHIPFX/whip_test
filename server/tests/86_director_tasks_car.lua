@@ -174,6 +174,36 @@ RegisterTestModule({
             end,
         },
         {
+            name = 'Play Scripted Driving Event, everyone gets out: its rider sits in it for the drive, out by its door after',
+            fn = function(source, ctx)
+                if not ctx.takeId then skip('the test drive could not be written to director_takes') end
+                local car = DK.car('car', ctx.takeStart, { takes = { { id = ctx.takeId, label = 'whip_test drive', ms = 6000 } },
+                    riders = { { npc = 'pas', seat = 'front passenger' } } })
+                local r = DK.start(source, DK.doc({
+                    world = { car, DK.npc('pas', DK.at(10, 3)) },
+                    nodes = { N('start', 'scenario.started'), N('settle', 'flow.wait', { seconds = 2 }),
+                              N('drive', 'vehicle.playTake', { car = 'car', take = ctx.takeId, riders = true,
+                                                                ending = 'everyone gets out' }),
+                              N('after', 'flow.wait', { seconds = 10 }),
+                              N('win', 'scenario.succeed', { reason = 'driven' }), N('lose', 'scenario.fail', { reason = 'could not' }),
+                              N('late', 'scenario.fail', { reason = 'too long' }) },
+                    links = { { 'start', 'out', 'settle' }, { 'settle', 'done', 'drive' }, { 'drive', 'done', 'after' },
+                              { 'after', 'done', 'win' }, { 'drive', 'failed', 'lose' }, { 'drive', 'timeout', 'late' } },
+                }))
+                ctx.runId = r.runId
+                local carNet = DK.netOf(r.runId, 'car')
+                assertNotNil(carNet, 'the run made the car (' .. DK.how(DK.result(r.runId)) .. ')')
+                local pasNet = DK.netOf(r.runId, 'pas')
+                assertNotNil(pasNet, 'and its rider')
+                assertNotNil(DK.until_(source, { net = pasNet }, function(x) return x.inVehicle == carNet end, 10000),
+                    'its rider sat in it')
+                assertNotNil(DK.until_(source, { net = pasNet }, function(x) return not x.inVehicle end, 25000),
+                    'out of it once the drive is over')
+                local over = DK.over(r.runId, 30000)
+                assertEqual(over and over.reason, 'driven', 'Finished (' .. DK.how(over) .. ')')
+            end,
+        },
+        {
             -- (Not a police car: its siren flashes the headlights, which would muddle what the lights read.)
             name = 'Engine, Lights and Indicators: as each step set them',
             fn = function(source, ctx)

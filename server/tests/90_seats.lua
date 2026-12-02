@@ -11,7 +11,11 @@
 --
 -- DIRECTOR: SEATS: Get In with the tester at the wheel, by each "If someone sits there"; Get Out of a moving vehicle,
 -- by each "If the vehicle is moving" (the car drives itself with its own Speed Up To); Force Seat Change Vehicle Seat
--- moving the tester.
+-- moving the tester; Everyone Out.
+--
+-- SEAT ENGINE: WHO USES IT: the Vehicles page's Eject everyone (the tester, and an NPC of this resource's: whip_core
+-- moving another resource's NPC, which stays out) and Teleport into vehicle, /car, a claimed car's driver put back at
+-- the wheel of the saved car, and a no-vehicles zone (a held player kept in). Needs the tester's devtools on.
 --
 -- Hands off the controls while it runs: a walk in the engine asks of the tester stops when they push away from the car,
 -- as GTA's own does. Skipped on a whip_core without the seat engine.
@@ -761,6 +765,157 @@ RegisterTestModule({
                 assertNotNil(s, 'moved to the front right')
                 local over = DK.over(r.runId, 30000)
                 assertEqual(over and over.reason, 'finished', 'the card: Done (' .. DK.how(over) .. ')')
+            end,
+        },
+    }),
+})
+
+-- ============================================
+-- Seat Engine: Who Uses It
+-- ============================================
+
+local ZONE_KEY = '_test_seats_no_vehicles'
+
+--- The no-vehicles zone, around `car` (EnsureZone: a saved zone, the only kind with rules).
+local function noVehiclesZone(car)
+    local c = GetEntityCoords(car.ent)
+    local zone, why = exports.whip_core:EnsureZone(ZONE_KEY, {
+        type = 'sphere', pos = vector3(c.x, c.y, c.z), radius = 12.0, label = 'whip_test: no vehicles',
+        rules = { noVehicles = true },
+    })
+    assertOk(zone, why, 'the no-vehicles zone was made')
+end
+
+local function dropZone() pcall(function() exports.whip_core:DeleteZone(ZONE_KEY) end) end
+
+RegisterTestModule({
+    order    = 92,
+    category = 'Seat Engine: Who Uses It',
+    setup = function(source, ctx)
+        local p = exports.whip_core:GetPlayer(source)
+        if not (p and p.charId) then skip('the tester is not on a character') end
+        if not hasEngine(source) then skip('this whip_core has no seat engine (GetSeat)') end
+        dropZone()   -- (one an earlier run left)
+        DK.toField(source)
+        ctx.source, ctx.holds, ctx.cars, ctx.charId = source, {}, {}, p.charId
+        ctx.tag = ('whip_test:seatusers:%d'):format(os.time())
+        ctx.car = makeCar(ctx, 6, 0)
+        local npcAt = DK.at(6, 4, DK.FIELD.heading + 180.0)
+        local npcId, npcNet = exports.whip_core:SpawnNpc({ model = MODEL, coords = npcAt, behaviour = 'stand',
+            conditions = { canMove = true } }, { tag = ctx.tag })
+        assertOk(npcId, npcNet, 'one of whip\'s NPCs, this resource\'s own')
+        ctx.npc = { id = npcId, net = npcNet }
+        ctx.ped = { ent = 0 }   -- (clear's plain ped: none here)
+    end,
+    teardown = function(ctx, source)
+        dropZone()
+        for _, h in ipairs(ctx.holds or {}) do
+            pcall(function() exports.whip_core:ReleaseSeatHold(h.who, h.reason) end)
+        end
+        if source then pcall(function() exports.whip_core:TakeOutOfSeat(source, { how = 'now', force = true }) end) end
+        if ctx.npc then pcall(function() exports.whip_core:DespawnNpc(ctx.npc.id) end) end
+        for _, id in ipairs(ctx.cars or {}) do pcall(function() exports.whip_core:DespawnVehicle(id) end) end
+        -- The claimed car is a saved one: deleted the way the Vehicles page deletes one.
+        if ctx.owned and source then pcall(ClientExecWait, source, 'whip_core:server:vmAction', 5000, ctx.owned, 'delete') end
+        if ctx.tag then pcall(function() exports.whip_core:ReleaseTag(ctx.tag) end) end
+        if source then DK.goHome(source) end
+    end,
+    tests = paced({
+        {
+            name = 'Eject everyone (the Vehicles page): the tester and an NPC of another resource out, and it stays out',
+            fn = function(source, ctx)
+                clear(ctx, ctx.car)
+                local a = put(source, ctx.car, 0, { how = 'warp' })
+                local b = put({ npc = ctx.npc.id }, ctx.car, -1, { how = 'warp' })
+                assertTrue(ended(a) and a.ok, 'the tester sat in (' .. tostring(a.why) .. ')')
+                assertTrue(ended(b) and b.ok, 'the NPC sat at the wheel (' .. tostring(b.why) .. ')')
+                settle()
+                assertTrue(ClientExecWait(source, 'whip_core:server:vmAction', 5000, ctx.car.id, 'ejectAll'), 'the server answered')
+                assertLastReject('whip_core:server:vmAction', nil, 'Eject everyone')
+                assertTrue(waitOut(source, 10000), 'the tester is out')
+                assertTrue(waitOut({ npc = ctx.npc.id }, 10000), 'the NPC is out (whip_core moved another resource\'s NPC)')
+                Wait(3000)
+                assertTrue(seatOf({ npc = ctx.npc.id }) == nil, 'and its brain did not seat it again')
+            end,
+        },
+        {
+            name = 'Teleport into vehicle (the Vehicles page): into its first free seat, the wheel, then beside an NPC there',
+            fn = function(source, ctx)
+                clear(ctx, ctx.car)
+                assertTrue(ClientExecWait(source, 'whip_core:server:vmActOn', 5000, ctx.car.id, 'warpIn', ctx.charId),
+                    'the server answered')
+                assertLastReject('whip_core:server:vmActOn', nil, 'Teleport into vehicle')
+                assertNotNil(waitSeat(source, ctx.car, -1, 12000), 'the tester at its wheel')
+                clear(ctx, ctx.car)
+                local b = put({ npc = ctx.npc.id }, ctx.car, -1, { how = 'warp' })
+                assertTrue(ended(b) and b.ok, 'the NPC sat at the wheel (' .. tostring(b.why) .. ')')
+                settle()
+                assertTrue(ClientExecWait(source, 'whip_core:server:vmActOn', 5000, ctx.car.id, 'warpIn', ctx.charId),
+                    'the server answered')
+                assertNotNil(waitSeat(source, ctx.car, 0, 12000), 'the tester beside it')
+            end,
+        },
+        {
+            name = '/car: the tester at the wheel of the new car',
+            fn = function(source, ctx)
+                clear(ctx, ctx.car)
+                local asked = DK.ask(source, 'command', { line = 'car sultan' })
+                assertTrue(type(asked) == 'table' and asked.ok == true, 'the tester typed /car sultan')
+                local s = waitFor(function()
+                    local x = seatOf(source)
+                    return x and x.netId ~= ctx.car.net and x.seat == -1 and x or nil
+                end, 15000)
+                local ps = exports.whip_core:GetPlayerSeat(source)
+                if type(ps) == 'table' and ps.vehicleId then ctx.cars[#ctx.cars + 1] = ps.vehicleId end   -- (gone in the teardown)
+                assertNotNil(s, 'at the wheel of a new car (/car needs the tester\'s devtools on)')
+            end,
+        },
+        {
+            name = 'A claimed car: the tester put back at the wheel of the saved car that took its place',
+            fn = function(source, ctx)
+                clear(ctx, ctx.car)
+                local tmp = makeCar(ctx, 16, 0)
+                local a = put(source, tmp, -1, { how = 'warp' })
+                assertTrue(ended(a) and a.ok, 'the tester at its wheel (' .. tostring(a.why) .. ')')
+                settle()
+                local newId, why = exports.whip_core:ClaimVehicle(tmp.id, source)
+                assertOk(newId, why, 'claimed')
+                ctx.owned = newId
+                local s = waitFor(function()
+                    local x = exports.whip_core:GetPlayerSeat(source)
+                    return type(x) == 'table' and x.vehicleId == newId and x.seat == -1 and x or nil
+                end, 15000)
+                assertNotNil(s, 'at the wheel of the claimed car')
+                exports.whip_core:TakeOutOfSeat(source, { how = 'now', force = true })
+                assertTrue(waitOut(source, 10000), 'out of it again')
+                assertTrue(ClientExecWait(source, 'whip_core:server:vmAction', 5000, newId, 'delete'), 'the server answered the delete')
+                assertLastReject('whip_core:server:vmAction', nil, 'the claimed car deleted (a saved car of the tester\'s)')
+                ctx.owned = nil
+            end,
+        },
+        {
+            name = 'A no-vehicles zone: the tester taken out of the car; held in their seat, kept in it',
+            fn = function(source, ctx)
+                clear(ctx, ctx.car)
+                local a = put(source, ctx.car, -1, { how = 'warp' })
+                assertTrue(ended(a) and a.ok, 'the tester at its wheel (' .. tostring(a.why) .. ')')
+                settle()
+                noVehiclesZone(ctx.car)
+                assertTrue(waitOut(source, 15000), 'taken out by the zone')
+                dropZone()
+                settle()
+                a = put(source, ctx.car, -1, { how = 'warp' })
+                assertTrue(ended(a) and a.ok, 'back at its wheel (' .. tostring(a.why) .. ')')
+                local hok, hwhy = hold(ctx, source, 'seats_zone')
+                assertOk(hok, hwhy, 'held')
+                settle()
+                noVehiclesZone(ctx.car)
+                Wait(5000)
+                local s = seatOf(source)
+                assertTrue(s ~= nil and s.netId == ctx.car.net, 'still in it while held')
+                exports.whip_core:ReleaseSeatHold(source, 'seats_zone')
+                assertTrue(waitOut(source, 15000), 'let go of: taken out')
+                dropZone()
             end,
         },
     }),

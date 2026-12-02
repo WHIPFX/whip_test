@@ -210,6 +210,13 @@ ASK.pressExit = function()
     return { was = was, inVehicle = GetVehiclePedIsIn(PlayerPedId(), false) ~= 0 }
 end
 
+--- A command typed as the tester (an admin's /car): what they would get typing it, the server's own command included.
+ASK.command = function(a)
+    if type(a) ~= 'table' or type(a.line) ~= 'string' or a.line == '' then return { ok = false, why = 'no command' } end
+    ExecuteCommand(a.line)
+    return { ok = true }
+end
+
 RegisterNetEvent('whip_test:dk:ask', function(token, what, args)
     local fn = ASK[what]
     local ok, result = false, nil

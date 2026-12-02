@@ -347,12 +347,13 @@ RegisterTestModule({
 
         -- ---- holds ----
         {
-            name = 'Held: not taken out, not put into another car; the exit held on the tester\'s game',
+            name = 'Held: not taken out, not put into another car; pressing F / Y does not get them out',
             fn = function(source, ctx)
                 clear(ctx, ctx.car)
                 local e = put(source, ctx.car, 0, { how = 'warp' })
                 assertTrue(ended(e) and e.ok, 'the tester in the front passenger\'s seat')
-                assertOk(hold(ctx, source, 'seats_a'), nil, 'HoldInSeat')
+                -- (Not put back: so a press that did get them out would show.)
+                assertOk(hold(ctx, source, 'seats_a', { putBack = false }), nil, 'HoldInSeat')
                 local s = seatOf(source)
                 assertTrue(s ~= nil and s.held == true, 'GetSeat says held')
                 local ok, why = exports.whip_core:TakeOutOfSeat(source)
@@ -360,35 +361,41 @@ RegisterTestModule({
                 assertEqual(why, 'They are held in their seat', 'in words')
                 ok = exports.whip_core:PutInSeat(source, { netId = ctx.car2.net }, -1, { how = 'warp' })
                 assertFalse(ok, 'PutInSeat into another car refused')
-                local got = DK.ask(source, 'exitHeld')
-                assertTrue(type(got) == 'table' and got.held == true, 'F / Y (the vehicle exit) is held on their game')
+                local got = DK.ask(source, 'pressExit')
+                assertTrue(type(got) == 'table' and got.was == true, 'in the car when F / Y was pressed')
+                assertTrue(got and got.inVehicle == true, 'still in it after pressing F / Y: the exit is held')
             end,
         },
         {
             name = 'Held, put back: out of the seat alive and beside it, back in it',
             fn = function(source, ctx)
+                assertOk(hold(ctx, source, 'seats_pb'), nil, 'held, put back on')
                 ClientLeaveVehicle(source, 5000)
                 local back = waitSeat(source, ctx.car, 0, 6000)
                 assertNotNil(back, 'back in the front passenger\'s seat')
             end,
         },
         {
-            name = 'Holds stack: one let go of, still held; both, free',
+            name = 'Holds stack: one let go of, still held; all, free, and F / Y gets them out again',
             fn = function(source, ctx)
-                assertOk(hold(ctx, source, 'seats_b', { putBack = false }), nil, 'a second reason')
-                assertOk(exports.whip_core:ReleaseSeatHold(source, 'seats_a'), nil, 'the first let go of')
+                assertOk(hold(ctx, source, 'seats_b', { putBack = false }), nil, 'a third reason')
+                assertOk(exports.whip_core:ReleaseSeatHold(source, 'seats_a'), nil, 'one let go of')
+                assertOk(exports.whip_core:ReleaseSeatHold(source, 'seats_pb'), nil, 'another let go of')
                 local s = seatOf(source)
-                assertTrue(s ~= nil and s.held == true, 'still held by the second')
-                assertOk(exports.whip_core:ReleaseSeatHold(source, 'seats_b'), nil, 'the second let go of')
+                assertTrue(s ~= nil and s.held == true, 'still held by the last')
+                assertOk(exports.whip_core:ReleaseSeatHold(source, 'seats_b'), nil, 'the last let go of')
                 s = seatOf(source)
                 assertTrue(s ~= nil and s.held == false, 'held no more')
-                local got = DK.ask(source, 'exitHeld')
-                assertTrue(type(got) == 'table' and got.held == false, 'the exit is theirs again')
+                local got = DK.ask(source, 'pressExit')
+                assertTrue(type(got) == 'table' and got.was == true and got.inVehicle == false,
+                    'pressing F / Y gets them out now (the exit is theirs again)')
             end,
         },
         {
             name = 'A hold under a tag goes with the tag',
             fn = function(source, ctx)
+                local e = put(source, ctx.car, 0, { how = 'warp' })
+                assertTrue(ended(e) and e.ok, 'the tester back in the front passenger\'s seat')
                 local tag = ctx.tag .. ':hold'
                 assertOk(exports.whip_core:HoldInSeat(source, 'seats_tagged', { tag = tag }), nil, 'held under a tag')
                 assertTrue(seatOf(source).held, 'held')
@@ -409,8 +416,8 @@ RegisterTestModule({
                 e = out(source, { how = 'now', force = true })
                 assertTrue(ended(e) and e.ok, 'out with force (' .. tostring(e.why) .. ')')
                 assertTrue(waitOut(source, 5000), 'in no vehicle')
-                local got = DK.ask(source, 'exitHeld')
-                assertTrue(type(got) == 'table' and got.held == false, 'nothing holds the exit')
+                Wait(1500)
+                assertNil(seatOf(source), 'and not put back: force let go of the hold')
             end,
         },
         {
@@ -432,25 +439,28 @@ RegisterTestModule({
             end,
         },
 
-        -- ---- F at a car someone drives ----
+        -- ---- F at a car someone drives (the tester goes for the wheel, as F at the driver's door does) ----
         {
-            name = 'F at a driver: a plain one is GTA\'s to pull out; a held one, in beside them',
+            name = 'F at a driver who is not held: GTA\'s own, the tester pulls them out and takes the wheel',
             fn = function(source, ctx)
                 clear(ctx, ctx.car)
                 local e = put({ entity = ctx.ped.ent }, ctx.car, -1, { how = 'warp' })
                 assertTrue(ended(e) and e.ok, 'the plain ped at the wheel')
-                local answered, r = ClientCallback(source, 'whip_core:seats:entry', nil, ctx.car.net)
-                local a = answered and r and r[1]
-                assertTrue(type(a) == 'table' and a.held == false and a.foe == false, 'not held: GTA\'s own')
-                assertOk(hold(ctx, { entity = ctx.ped.ent }, 'seats_driver'), nil, 'the plain ped held')
-                answered, r = ClientCallback(source, 'whip_core:seats:entry', nil, ctx.car.net)
-                a = answered and r and r[1]
-                assertTrue(type(a) == 'table' and a.held == true and a.foe == false, 'held: in beside them')
+                local got = DK.ask(source, 'tryWheel', { net = ctx.car.net })
+                assertTrue(type(got) == 'table' and got.ok == true, 'the tester goes for the driver\'s door')
+                assertNotNil(waitSeat(source, ctx.car, -1, 15000), 'the tester at the wheel')
+                local h = holderOf(ctx.car, -1)
+                assertTrue(h ~= nil and h.source == source, 'the plain ped pulled out')
             end,
         },
         {
-            name = 'F at a held driver, on the tester\'s game: they get in beside them, not at the wheel',
+            name = 'F at a held driver: the tester gets in beside them, not at the wheel',
             fn = function(source, ctx)
+                clear(ctx, ctx.car)
+                local e = put({ entity = ctx.ped.ent }, ctx.car, -1, { how = 'warp' })
+                assertTrue(ended(e) and e.ok, 'the plain ped at the wheel')
+                assertOk(hold(ctx, { entity = ctx.ped.ent }, 'seats_driver'), nil, 'the plain ped held')
+                Wait(2500)   -- (every game is told of a held driver within a second or so)
                 local got = DK.ask(source, 'tryWheel', { net = ctx.car.net })
                 assertTrue(type(got) == 'table' and got.ok == true, 'the tester goes for the driver\'s door')
                 local s = waitFor(function()
@@ -471,12 +481,18 @@ RegisterTestModule({
                 local e = put({ npc = ctx.npc.id }, ctx.car, -1, { how = 'warp' })
                 assertTrue(ended(e) and e.ok, 'the NPC at the wheel')
                 assertOk(hold(ctx, { npc = ctx.npc.id }, 'seats_foe'), nil, 'held')
-                -- (Hostile for a moment only: long enough to ask, then calm again.)
+                -- (Hostile only while the tester tries: unarmed and held in its seat, then calm again.)
                 assertOk(exports.whip_core:SetNpcState(ctx.npc.id, { hostileTo = { people = { source } } }), nil, 'hostile to the tester')
-                local answered, r = ClientCallback(source, 'whip_core:seats:entry', nil, ctx.car.net)
+                local ok, err = pcall(function()
+                    Wait(2500)   -- (every game is told whom a held driver fights within a second or so)
+                    local got = DK.ask(source, 'tryWheel', { net = ctx.car.net })
+                    assertTrue(type(got) == 'table' and got.ok == true, 'the tester goes for the driver\'s door')
+                    Wait(5000)
+                    local s = seatOf(source)
+                    assertTrue(s == nil or s.netId ~= ctx.car.net, 'the tester did not get in')
+                end)
                 exports.whip_core:SetNpcState(ctx.npc.id, { hostileTo = false })
-                local a = answered and r and r[1]
-                assertTrue(type(a) == 'table' and a.held == true and a.foe == true, 'held and a foe: not in at all')
+                if not ok then error(err, 0) end
                 assertOk(exports.whip_core:ReleaseSeatHold({ npc = ctx.npc.id }, 'seats_foe'), nil, 'let go of')
             end,
         },
@@ -533,17 +549,26 @@ local function seatDoc(list, carList, settle, after)
     })
 end
 
---- Start `doc`, the tester put at the run car's wheel (`seat`) while it settles: the run, the car's and the NPC's netIds.
+--- The tester sat in the run's car (`seat`), once their game has it: a car just made streams in a moment later.
+local function seatTester(source, carNet, seat)
+    local got
+    local ok = waitFor(function()
+        local c = DK.look(source, { net = carNet })
+        if not (c and c.exists) then return false end
+        got = DK.ask(source, 'enter', { net = carNet, seat = seat })
+        return type(got) == 'table' and got.ok == true
+    end, 10000)
+    assertTrue(ok and true or false, 'the tester sat in the run\'s car (' .. tostring(got and got.why) .. ')')
+end
+
+--- Start `doc`, the tester put in the run car's `seat` while it settles: the run, the car's and the NPC's netIds.
 local function startSeated(source, ctx, doc, seat)
     local r = DK.start(source, doc)
     ctx.runId = r.runId
     local carNet, itNet = DK.netOf(r.runId, 'car'), DK.netOf(r.runId, 'it')
     assertNotNil(carNet, 'the run made its car (' .. DK.how(DK.result(r.runId)) .. ')')
     assertNotNil(itNet, 'and its NPC')
-    if seat then
-        local got = DK.ask(source, 'enter', { net = carNet, seat = seat })
-        assertTrue(type(got) == 'table' and got.ok == true, 'the tester sat in the run\'s car')
-    end
+    if seat then seatTester(source, carNet, seat) end
     return r, carNet, itNet
 end
 
@@ -661,7 +686,7 @@ RegisterTestModule({
                     nodes = {
                         N('start', 'scenario.started'),
                         N('mc', 'vehicle.spawn', { cars = { 'car' }, tasks = false }),
-                        N('settle', 'flow.wait', { seconds = 5 }),
+                        N('settle', 'flow.wait', { seconds = 8 }),
                         N('seats', 'vehicle.seats', { car = 'car', moves = { ['-1'] = '0' } }),
                         N('after', 'flow.wait', { seconds = 3 }),
                         N('win', 'scenario.succeed', { reason = 'finished' }),
@@ -675,8 +700,7 @@ RegisterTestModule({
                 ctx.runId = r.runId
                 local carNet = DK.netOf(r.runId, 'car')
                 assertNotNil(carNet, 'the run made its car')
-                local got = DK.ask(source, 'enter', { net = carNet, seat = -1 })
-                assertTrue(type(got) == 'table' and got.ok == true, 'the tester at the wheel')
+                seatTester(source, carNet, -1)
                 local s = waitFor(function()
                     local x = seatOf(source)
                     return x and x.netId == carNet and x.seat == 0 and x or nil

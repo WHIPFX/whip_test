@@ -5,7 +5,7 @@
 -- Each ask is answered once, with plain data: where the tester is put, the ground's height, and what this game
 -- sees of a thing a run made (its entity by netId, or a local prop by its model near a point). Every read is
 -- guarded: one this game cannot make answers nil, and the test says so. The seat modules (server/tests/90_seats.lua)
--- also ask it to go for a car's wheel as F does, and whether the vehicle exit is held.
+-- also ask it to go for a car's wheel as F does, and to press the vehicle exit.
 
 local ASK = {}
 
@@ -187,14 +187,18 @@ ASK.tryWheel = function(a)
     return { ok = true }
 end
 
---- Is the vehicle exit (F / Y, control 75) held on this game? A hold holds it one frame at a time, so a few frames
---- are looked at: held in any of them is held.
-ASK.exitHeld = function()
-    for _ = 1, 30 do
-        if not yes(IsControlEnabled(0, 75)) then return { held = true } end
+--- The tester presses the vehicle exit (F / Y, control 75) as a player does, for a few frames: whether they are still
+--- in a vehicle a moment later. (A control held by a script cannot be read back reliably from another resource: what
+--- matters is whether the press gets them out.)
+ASK.pressExit = function()
+    local ped = PlayerPedId()
+    local was = GetVehiclePedIsIn(ped, false) ~= 0
+    for _ = 1, 10 do
+        SetControlNormal(0, 75, 1.0)
         Wait(0)
     end
-    return { held = false }
+    Wait(2500)
+    return { was = was, inVehicle = GetVehiclePedIsIn(PlayerPedId(), false) ~= 0 }
 end
 
 RegisterNetEvent('whip_test:dk:ask', function(token, what, args)

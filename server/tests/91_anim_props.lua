@@ -3,7 +3,7 @@
 -- ============================================
 --
 -- PLAYER USES ANIMATED PROP, on the tester at the test field: an ATM (a GTA scenario on the prop's own mark), a bin
--- bag picked up and thrown (a GTA scene whose prop plays its own clip, put back where it was placed after), a fridge
+-- bag picked up (a GTA scene whose prop plays its own clip, put back where it was placed after), a fridge
 -- (a scene whose prop's parts, its doors, are made with it and play their own clips).
 --
 -- USE ANIMATED PROP (an NPC's task): an NPC walks to a bench and sits on it, and the task finishes.
@@ -16,8 +16,8 @@ local N = DK.N
 -- The entries (whip_core shared/director/anim_props_data.lua) and their models.
 -- (lift: how far the model's origin is over its bottom, so it stands on the ground as the world builder puts it.)
 local ATM   = { anim = 'prop_atm_01_atm', model = 'prop_atm_01', lift = 0.003 }
-local BAG   = { anim = 'hei_binbag_throw', model = 'hei_prop_heist_binbag', lift = 0.665, dict = 'anim@heists@narcotics@trash',
-                clips = { 'pickup', 'throw_ranged_a' } }
+local BAG   = { anim = 'hei_binbag_pickup', model = 'hei_prop_heist_binbag', lift = 0.665, dict = 'anim@heists@narcotics@trash',
+                clips = { 'pickup' } }
 local FRIDGE = { anim = 'home_fridge', model = 'v_ilev_mm_fridgeint', lift = 1.03,
                  doors = { 'v_ilev_mm_fridge_l', 'v_ilev_mm_fridge_r' }, dict = 'timetable@jimmy@ig_4@base', clips = { 'base' } }
 local BENCH = { anim = 'prop_bench_01a_seat_bench', model = 'prop_bench_01a', lift = 0.022 }
@@ -99,7 +99,7 @@ RegisterTestModule({
             end,
         },
         {
-            name = 'Player Uses Animated Prop: a bin bag is picked up and thrown (GTA\'s scene), and is back where it was placed',
+            name = 'Player Uses Animated Prop: a bin bag is picked up (GTA\'s scene), and is back where it was placed',
             fn = function(source, ctx)
                 local w = animProp('bag', BAG, 5)
                 local r = DK.start(source, useDoc(w, 4))

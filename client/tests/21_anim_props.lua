@@ -3,8 +3,8 @@
 -- ============================================
 --
 -- Runs in the player's own game, against the game build this server runs: for every entry whose own model this game
--- has, the clip dictionary and each clip of a GTA scene (and that the clip is as long as the entry says), and the
--- models of the items it brings and the parts made with it. An entry whose model this build has not got is not a
+-- has, the clip dictionary and each clip of a GTA scene and its camera move (and that the clip is as long as the entry
+-- says), and the models of the items it brings and the parts made with it. An entry whose model this build has not got is not a
 -- failure: whip_core leaves it out of the world builder's list (client/director.lua animSource); the test says how many.
 
 --- The entries, read from whip_core's data file: { [id] = entry }, or nil and why.
@@ -71,6 +71,7 @@ RegisterClientTestModule({
                                 for _, c in ipairs(e.clips or {}) do
                                     local names = { c.clip }
                                     for _, clip in pairs(type(c.props) == 'table' and c.props or {}) do names[#names + 1] = clip end
+                                    if type(c.cam) == 'string' then names[#names + 1] = c.cam end   -- (its camera move)
                                     for _, clip in ipairs(names) do
                                         local len = GetAnimDuration(e.dict, clip)
                                         if not len or len <= 0.0 then

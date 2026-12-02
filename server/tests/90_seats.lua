@@ -815,8 +815,11 @@ RegisterTestModule({
         if source then pcall(function() exports.whip_core:TakeOutOfSeat(source, { how = 'now', force = true }) end) end
         if ctx.npc then pcall(function() exports.whip_core:DespawnNpc(ctx.npc.id) end) end
         for _, id in ipairs(ctx.cars or {}) do pcall(function() exports.whip_core:DespawnVehicle(id) end) end
-        -- The claimed car is a saved one: deleted the way the Vehicles page deletes one.
-        if ctx.owned and source then pcall(ClientExecWait, source, 'whip_core:server:vmAction', 5000, ctx.owned, 'delete') end
+        -- The claimed car is a saved one: its key taken back, then deleted the way the Vehicles page deletes one.
+        if ctx.owned and source then
+            pcall(function() exports.whip_core:RemoveVehicleKey(source, ctx.owned) end)
+            pcall(ClientExecWait, source, 'whip_core:server:vmAction', 5000, ctx.owned, 'delete')
+        end
         if ctx.tag then pcall(function() exports.whip_core:ReleaseTag(ctx.tag) end) end
         if source then DK.goHome(source) end
     end,
@@ -859,6 +862,8 @@ RegisterTestModule({
             name = '/car: the tester at the wheel of the new car',
             fn = function(source, ctx)
                 clear(ctx, ctx.car)
+                -- (Open ground: /car makes the car where they stand, and a car within a few metres takes the spot.)
+                DK.ask(source, 'teleport', DK.at(0, -12, DK.FIELD.heading))
                 local asked = DK.ask(source, 'command', { line = 'car sultan' })
                 assertTrue(type(asked) == 'table' and asked.ok == true, 'the tester typed /car sultan')
                 local s = waitFor(function()
@@ -888,6 +893,9 @@ RegisterTestModule({
                 assertNotNil(s, 'at the wheel of the claimed car')
                 exports.whip_core:TakeOutOfSeat(source, { how = 'now', force = true })
                 assertTrue(waitOut(source, 10000), 'out of it again')
+                -- Its key first (the claim gave the tester one): a delete leaves the key where it is.
+                local kok, kwhy = exports.whip_core:RemoveVehicleKey(source, newId)
+                assertOk(kok, kwhy, 'its key taken back')
                 assertTrue(ClientExecWait(source, 'whip_core:server:vmAction', 5000, newId, 'delete'), 'the server answered the delete')
                 assertLastReject('whip_core:server:vmAction', nil, 'the claimed car deleted (a saved car of the tester\'s)')
                 ctx.owned = nil

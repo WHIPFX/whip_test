@@ -4,7 +4,8 @@
 --
 -- Each ask is answered once, with plain data: where the tester is put, the ground's height, and what this game
 -- sees of a thing a run made (its entity by netId, or a local prop by its model near a point). Every read is
--- guarded: one this game cannot make answers nil, and the test says so.
+-- guarded: one this game cannot make answers nil, and the test says so. The seat modules (server/tests/90_seats.lua)
+-- also ask it to go for a car's wheel as F does, and whether the vehicle exit is held.
 
 local ASK = {}
 
@@ -174,6 +175,26 @@ ASK.enter = function(a)
     SetPedIntoVehicle(ped, veh, a.seat or -1)
     Wait(400)
     return { ok = GetVehiclePedIsIn(ped, false) == veh }
+end
+
+--- The tester goes for a car's driver's seat by its door, as F does: a get in to the wheel, answered at once (what
+--- whip_core's seat code then does with it is read from the server).
+ASK.tryWheel = function(a)
+    if not yes(NetworkDoesNetworkIdExist(a.net)) then return { ok = false, why = 'no such car here' } end
+    local veh = NetworkGetEntityFromNetworkId(a.net)
+    if veh == 0 then return { ok = false, why = 'no such car here' } end
+    TaskEnterVehicle(PlayerPedId(), veh, 10000, -1, 1.0, 1, 0)
+    return { ok = true }
+end
+
+--- Is the vehicle exit (F / Y, control 75) held on this game? A hold holds it one frame at a time, so a few frames
+--- are looked at: held in any of them is held.
+ASK.exitHeld = function()
+    for _ = 1, 30 do
+        if not yes(IsControlEnabled(0, 75)) then return { held = true } end
+        Wait(0)
+    end
+    return { held = false }
 end
 
 RegisterNetEvent('whip_test:dk:ask', function(token, what, args)

@@ -64,6 +64,13 @@ TestSections = {
         },
     },
     {
+        id = 'seats', label = 'Seats', icon = '💺',
+        desc = 'The seat engine: players and peds put into seats, moved, taken out and held there, and the Director tasks and cards on it',
+        modules = {
+            'Seat Engine', 'Director: Seats',
+        },
+    },
+    {
         id = 'money', label = 'Money & Shops', icon = '💰',
         desc = 'Bank accounts, who can use them, paying and refunds, shops and their stock',
         modules = {

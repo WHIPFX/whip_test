@@ -54,7 +54,8 @@ RegisterTestModule({
                 assertNotNil(ids, 'GetPlayerIdentifiers')
                 assertType(ids.license, 'string', 'license')
 
-                local found = exports.whip_core:GetPlayer({ identifier = ids.license })
+                -- GetPlayerIdentifiers answers the bare value; GetPlayer takes `kind:value`.
+                local found = exports.whip_core:GetPlayer({ identifier = 'license:' .. ids.license })
                 assertNotNil(found, 'GetPlayer({ identifier })')
                 assertEqual(found.source, source, 'found.source')
             end,

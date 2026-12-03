@@ -449,7 +449,7 @@ RegisterTestModule({
                 assertEqual(exports.whip_core:GetVehicleData(ctx.vehicleId, 'theirs'), 'kit A',
                     'and their value is untouched')
 
-                exports.whip_core:__TestSetVehicleDataAs(ctx.vehicleId, 'theirs', nil, 'fake_satellite')
+                exports.whip_core:__TestClearVehicleDataAs(ctx.vehicleId, 'theirs', 'fake_satellite')
             end,
         },
         {
@@ -467,7 +467,7 @@ RegisterTestModule({
                     "the other resource's key is still there")
                 assertEqual(vehDataOnDisk(ctx.vehicleId).theirs, 1, 'on disk too')
 
-                exports.whip_core:__TestSetVehicleDataAs(ctx.vehicleId, 'theirs', nil, 'fake_satellite')
+                exports.whip_core:__TestClearVehicleDataAs(ctx.vehicleId, 'theirs', 'fake_satellite')
             end,
         },
         {
@@ -488,7 +488,7 @@ RegisterTestModule({
                 assertNil(all['@owners'], 'GetVehicleData does not include the owners note')
 
                 exports.whip_core:ClearAllVehicleData(ctx.vehicleId)
-                exports.whip_core:__TestSetVehicleDataAs(ctx.vehicleId, 'theirs', nil, 'fake_satellite')
+                exports.whip_core:__TestClearVehicleDataAs(ctx.vehicleId, 'theirs', 'fake_satellite')
                 assertDbScalar('SELECT `vehData` IS NULL FROM `vehicles` WHERE `vehicleId` = ?',
                     { ctx.vehicleId }, 1, 'with every key gone, the row is NULL again, owners and all')
             end,
@@ -506,7 +506,7 @@ RegisterTestModule({
                     "all 32 of ours fit alongside the other resource's key")
 
                 exports.whip_core:ClearAllVehicleData(ctx.vehicleId)
-                exports.whip_core:__TestSetVehicleDataAs(ctx.vehicleId, 'theirs', nil, 'fake_satellite')
+                exports.whip_core:__TestClearVehicleDataAs(ctx.vehicleId, 'theirs', 'fake_satellite')
             end,
         },
 

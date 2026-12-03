@@ -436,7 +436,7 @@ RegisterTestModule({
                 assertFalse(bad, 'a string where the metadata goes is refused')
                 assertNotNil(badErr, 'saying where the reason goes')
 
-                assertOk(exports.whip_core:AddItem(source, ITEM, 2, nil, 'whip_test 46'))
+                assertOk(exports.whip_core:AddItem(source, ITEM, 2, false, 'whip_test 46'))
                 local seen = waitFor(function()
                     for i = from + 1, #_itemEvents do
                         if _itemEvents[i].name == 'new' then return true end

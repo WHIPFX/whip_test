@@ -1768,10 +1768,10 @@ local enduranceSystems = {
             -- noDrop: full pockets refuse rather than drop the food at the tester's feet, where the
             -- RemoveItem below cannot reach it (it used to leave three on the ground every cycle,
             -- and report the REMOVE as the failure). Both carry a reason for the activity log.
-            local where, addErr = exports.whip_core:AddItem(source, 'food', 3, nil,
+            local where, addErr = exports.whip_core:AddItem(source, 'food', 3, false,
                 { reason = '_endurance', noDrop = true })
             if not where then return false, 'AddItem failed: ' .. tostring(addErr) end
-            local ok2, remErr = exports.whip_core:RemoveItem(source, 'food', 3, nil, { reason = '_endurance' })
+            local ok2, remErr = exports.whip_core:RemoveItem(source, 'food', 3, false, { reason = '_endurance' })
             if not ok2 then return false, 'RemoveItem failed: ' .. tostring(remErr) end
             return true
         end,

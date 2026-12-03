@@ -251,8 +251,9 @@ RegisterTestModule({
                 local before = exports.whip_core:GetBankAccount(ctx.accountId).balance
                 local WHY = 'Amount must be a whole number of 1 or more'
 
-                -- A list with holes: `nil` sits in it on purpose, so it is walked by index.
-                local bad = { 0, -5, 0.4, 1.5, 'abc', 0/0, math.huge, nil }
+                -- "Nothing" is `false`: a nil amount before the actor would lose the actor on FiveM Enhanced,
+                -- and whip reads false there as not given.
+                local bad = { 0, -5, 0.4, 1.5, 'abc', 0/0, math.huge, false }
                 for i = 1, 8 do
                     local amount = bad[i]
                     local label = tostring(amount)

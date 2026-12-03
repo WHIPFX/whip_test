@@ -95,11 +95,11 @@ RegisterTestModule({
         {
             name = 'TestDirectorCard: an instant card, an event card, and a card that fails',
             fn = function(source)
-                local r = testCard(NS .. '.now', nil, { player = source })
+                local r = testCard(NS .. '.now', false, { player = source })
                 assertTrue(type(r) == 'table' and r.outcome == 'no' and r.data and r.data.why == 'it is late', 'instant: its outcome and data')
-                r = testCard(NS .. '.bell', nil, { player = source, event = { floor = 3 } })
+                r = testCard(NS .. '.bell', false, { player = source, event = { floor = 3 } })
                 assertTrue(type(r) == 'table' and r.outcome == 'rang' and r.data and r.data.floor == 3, 'event: heard the payload given')
-                local ok, why = testCard(NS .. '.boom', nil, { player = source })
+                local ok, why = testCard(NS .. '.boom', false, { player = source })
                 assertFalse(ok, 'a failure is no answer')
                 assertTrue(tostring(why):find('the test card blew up', 1, true) ~= nil, 'with its own words (' .. tostring(why) .. ')')
             end,
@@ -108,7 +108,7 @@ RegisterTestModule({
             name = 'TestDirectorCard: a give is a Test\'s: it goes back when the run ends',
             fn = function(source)
                 local before = exports.whip_core:GetItemCount(source, 'food') or 0
-                local r = testCard(NS .. '.gift', nil, { player = source })
+                local r = testCard(NS .. '.gift', false, { player = source })
                 assertTrue(type(r) == 'table' and r.outcome == 'given', 'it answered')
                 -- (Full pockets are the tester's, not the Director's: nothing to see then.)
                 if not (r.data and r.data.ok == true) then skip('the give did not go in: ' .. tostring(r.data and r.data.why)) end
@@ -129,7 +129,7 @@ RegisterTestModule({
                 local result, rwhy, done = nil, nil, false
                 CreateThread(function()
                     -- (In a thread: a skip from here would never reach the runner.)
-                    result, rwhy = exports.whip_core:TestDirectorCard(NS .. '.hold', nil, { player = source, seconds = 25 })
+                    result, rwhy = exports.whip_core:TestDirectorCard(NS .. '.hold', false, { player = source, seconds = 25 })
                     done = true
                 end)
                 local got = waitFor(function() return held.callId ~= nil or done end, 5000) and held.callId
@@ -163,13 +163,13 @@ RegisterTestModule({
         {
             name = 'TestDirectorCard refuses: another resource\'s card, nobody named, a card nobody has',
             fn = function(source)
-                local ok, why = exports.whip_core:TestDirectorCard('scenario.succeed', nil, { player = source })
+                local ok, why = exports.whip_core:TestDirectorCard('scenario.succeed', false, { player = source })
                 assertFalse(ok, 'whip_core\'s card')
                 assertTrue(tostring(why):find('test your own', 1, true) ~= nil, 'saying whose (' .. tostring(why) .. ')')
-                ok, why = testCard(NS .. '.ping', nil, {})
+                ok, why = testCard(NS .. '.ping', false, {})
                 assertFalse(ok, 'no player')
                 assertTrue(tostring(why):find('opts.player', 1, true) ~= nil, 'saying so (' .. tostring(why) .. ')')
-                ok = testCard(NS .. '.nothing', nil, { player = source })
+                ok = testCard(NS .. '.nothing', false, { player = source })
                 assertFalse(ok, 'a card nobody has')
             end,
         },
@@ -179,7 +179,7 @@ RegisterTestModule({
                 local ok = Whip.removeCard(NS .. '.now')
                 assertTrue(ok == true, 'removed')
                 assertNil(cardListed(NS .. '.now'), 'not in the palette')
-                local r = testCard(NS .. '.now', nil, { player = source })
+                local r = testCard(NS .. '.now', false, { player = source })
                 assertFalse(r, 'not testable any more')
             end,
         },

@@ -842,22 +842,26 @@ RegisterTestModule({
             end,
         },
         {
-            name = 'How much of a push a car in the air feels, by way of pushing: whip_rope\'s way gives it all',
+            name = 'How much of a push a car in the air feels: half of an impulse (as whip_rope reckons), XPBD\'s all of it',
             fn = function(source, ctx)
                 local m = runPushTest(source, ctx, 'push')
                 print(('[whip_test] rope: %s'):format(SCENARIOS.push.label))
                 print(('[whip_test]   free fall %s m/s2; GetEntityMatrix: its first vector against the car\'s forward %s, its second %s'):format(
                     tostring(m.freeFall), tostring(m.matrix and m.matrix.firstIsForward), tostring(m.matrix and m.matrix.secondIsForward)))
-                local mine = nil
+                local by = {}
                 for _, w in ipairs(m.ways or {}) do
                     print(('[whip_test]   %-52s falls %7s m/s2: %s of the push felt'):format(w.label, tostring(w.accel),
                         w.share and ('%.0f%%'):format(w.share * 100) or '?'))
-                    if w.id == 'whip_rope' then mine = w end
+                    by[w.id] = w
                 end
+                local function pct(w) return w and w.share and ('%.0f%%'):format(w.share * 100) or '?' end
                 assertTrue(m.freeFall and m.freeFall < -5.0, ('the car fell when not pushed (%s m/s2)'):format(tostring(m.freeFall)))
-                assertTrue(mine and mine.share and mine.share > 0.9,
-                    ('whip_rope\'s way of pushing a car gives it the push (%s of it felt)'):format(
-                        mine and mine.share and ('%.0f%%'):format(mine.share * 100) or '?'))
+                -- whip_rope reckons a car feels half of an impulse (Rope.Phys.IMPULSE_FELT): still so in this game?
+                local imp = by.whip_rope and by.whip_rope.share
+                assertTrue(imp and imp > 0.45 and imp < 0.55,
+                    ('an impulse is felt half, as whip_rope reckons (%s): if not, its IMPULSE_FELT wants changing'):format(pct(by.whip_rope)))
+                assertTrue(by.xpbd and by.xpbd.share and by.xpbd.share > 0.9 and by.xpbd.share < 1.1,
+                    ('XPBD\'s push, twice the impulse, is felt whole (%s)'):format(pct(by.xpbd)))
             end,
         },
         {

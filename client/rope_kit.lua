@@ -755,6 +755,12 @@ local PUSH_WAYS = {
         local fwd, right, up = GetEntityMatrix(car)
         ApplyForceToEntity(car, 1, dv * right.z, dv * fwd.z, dv * up.z, 0.0, 0.0, 0.0, 0, true, true, true, false, true)
     end },
+    -- XPBD's since 3 Dec: the same, twice as much (a car feels half: whip_rope's Rope.Phys.IMPULSE_FELT)
+    { id = 'xpbd', label = 'XPBD\'s: the same, twice as much (felt whole)', push = function(car, dv)
+        local fwd, right, up = GetEntityMatrix(car)
+        local k = 2.0 * dv
+        ApplyForceToEntity(car, 1, k * right.z, k * fwd.z, k * up.z, 0.0, 0.0, 0.0, 0, true, true, true, false, true)
+    end },
     { id = 'own_up', label = 'own axes, impulse, up vector kept', push = function(car, dv)
         local fwd, right, up = GetEntityMatrix(car)
         ApplyForceToEntity(car, 1, dv * right.z, dv * fwd.z, dv * up.z, 0.0, 0.0, 0.0, 0, true, false, true, false, true)

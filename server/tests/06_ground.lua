@@ -50,7 +50,7 @@ RegisterTestModule({
         {
             name = 'CreateGroundItem returns item with ID, and the row is on disk',
             fn = function(source, ctx)
-                local item, err = exports.whip_core:CreateGroundItem('food', 5, nil, 0, 0, 50, 0, nil)
+                local item, err = exports.whip_core:CreateGroundItem({ item = 'food', amount = 5, coords = vector3(0, 0, 50) })
                 assertOk(item, err, 'CreateGroundItem')
                 assertType(item.id, 'number', 'item.id')
                 assertEqual(item.item, 'food', 'item.item')
@@ -67,7 +67,7 @@ RegisterTestModule({
             name = 'CreateGroundItem with metadata preserves it',
             fn = function(source, ctx)
                 local meta = { _testFlag = true }
-                local item, err = exports.whip_core:CreateGroundItem('food', 1, meta, 10, 10, 50, 0, nil)
+                local item, err = exports.whip_core:CreateGroundItem({ item = 'food', amount = 1, metadata = meta, coords = vector3(10, 10, 50) })
                 assertOk(item, err, 'CreateGroundItem with meta')
                 ctx.createdIds[#ctx.createdIds + 1] = item.id
                 ctx.secondId = item.id
@@ -101,7 +101,7 @@ RegisterTestModule({
             -- body only asserted INSIDE a loop over the nearby list, so an empty list proved nothing.
             name = 'DeleteGroundItem removes item, from the world and from disk',
             fn = function(source, ctx)
-                local item, err = exports.whip_core:CreateGroundItem('food', 1, nil, 5, 5, 50, 0, nil)
+                local item, err = exports.whip_core:CreateGroundItem({ item = 'food', amount = 1, coords = vector3(5, 5, 50) })
                 assertOk(item, err, 'create for delete')
                 ctx.createdIds[#ctx.createdIds + 1] = item.id
 
@@ -244,8 +244,8 @@ RegisterTestModule({
             fn = function(source, ctx)
                 RemoveAllOf(source, '_test_dropitem')
                 local pos = GetEntityCoords(GetPlayerPed(source))
-                local g, err = exports.whip_core:CreateGroundItem('_test_dropitem', 1, { serial = 777 },
-                    pos.x, pos.y, pos.z, 0.0, nil)
+                local g, err = exports.whip_core:CreateGroundItem({ item = '_test_dropitem', amount = 1,
+                    metadata = { serial = 777 }, coords = pos, heading = 0.0 })
                 assertOk(g, err, 'a pile at the tester\'s feet')
                 ctx.createdIds[#ctx.createdIds + 1] = g.id
 

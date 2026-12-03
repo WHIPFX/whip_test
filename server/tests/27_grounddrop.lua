@@ -1,10 +1,10 @@
 -- ============================================
--- CreateGroundItem — both call shapes
+-- CreateGroundItem — one table: { item, amount, coords, metadata?, heading?, reason? }
 --
 -- WHY THIS MODULE EXISTS
 --
--- This one signature has been called wrongly by TWO independent authors, both passing a
--- vector where the metadata argument goes:
+-- The old positional signature was called wrongly by TWO independent authors, both passing a
+-- vector where the metadata argument went:
 --
 --   shops.lua        a purchase that overflowed the buyer's inventory destroyed the item
 --                    after payment had been taken
@@ -14,9 +14,9 @@
 -- and the caller discarded the return. Nothing anywhere said an item had just ceased to
 -- exist.
 --
--- When two separate developers make the identical mistake against one signature, the
--- signature is the defect — so both shapes are now accepted. These tests pin that, and pin
--- the refusal path, so a future tidy-up cannot quietly restore silent destruction.
+-- The signature was the defect, so it is one named table now, and a positional call is refused
+-- with a reason. These tests pin the table form, the refusals, and that metadata is never read
+-- as coordinates, so a future tidy-up cannot quietly restore silent destruction.
 -- ============================================
 
 local ITEM = '_test_grounddrop'
@@ -82,37 +82,22 @@ RegisterTestModule({
 
     tests = {
         {
-            name = 'Positional form (item, amount, metadata, x, y, z) creates the row',
+            name = 'One table with a vector3 creates the row, its metadata kept',
             fn = function(source, ctx)
                 clearDropped(ctx)
-                local data, why = exports.whip_core:CreateGroundItem(
-                    ITEM, 2, { tag = 'positional' }, ctx.x, ctx.y, ctx.z, 0.0, nil)
+                local data, why = exports.whip_core:CreateGroundItem({
+                    item = ITEM, amount = 2, coords = vector3(ctx.x, ctx.y, ctx.z),
+                    metadata = { tag = 'coords', ammo = 27 },
+                })
 
                 -- assertOk, not assertNotNil: a refusal is `false, reason`, and false is not nil.
                 assertOk(data, why, 'CreateGroundItem returned a row')
                 local rows = droppedRows()
                 assertEqual(#rows, 1, 'exactly one ground row exists')
-                assertTrue(math.abs(rows[1].x - ctx.x) < 0.5, 'x came from the positional argument')
-                assertTrue(rows[1].metadata:find('positional', 1, true) ~= nil,
-                    'metadata was stored, not swallowed as a coordinate')
-            end,
-        },
-        {
-            name = 'Coords form (item, amount, coords, metadata) creates the row',
-            fn = function(source, ctx)
-                -- The shape whip_gunny already uses. Before the signature accepted it, this
-                -- call destroyed the item.
-                clearDropped(ctx)
-                local data, why = exports.whip_core:CreateGroundItem(
-                    ITEM, 1, vector3(ctx.x, ctx.y, ctx.z), { tag = 'coords', ammo = 27 })
-
-                assertOk(data, why, 'CreateGroundItem accepted a vector3')
-                local rows = droppedRows()
-                assertEqual(#rows, 1, 'exactly one ground row exists')
                 assertTrue(math.abs(rows[1].x - ctx.x) < 0.5, 'x was taken from the vector')
                 assertTrue(math.abs(rows[1].z - ctx.z) < 0.5, 'z was taken from the vector')
                 assertTrue(rows[1].metadata:find('27', 1, true) ~= nil,
-                    'the metadata that FOLLOWS the vector was stored — a magazine keeps its rounds')
+                    'the metadata was stored: a magazine keeps its rounds')
             end,
         },
         {
@@ -120,31 +105,46 @@ RegisterTestModule({
             fn = function(source, ctx)
                 -- Not every caller has a real vector3 to hand; some build {x=,y=,z=}.
                 clearDropped(ctx)
-                local data, why = exports.whip_core:CreateGroundItem(
-                    ITEM, 1, { x = ctx.x, y = ctx.y, z = ctx.z }, { tag = 'table' })
+                local data, why = exports.whip_core:CreateGroundItem({
+                    item = ITEM, amount = 1, coords = { x = ctx.x, y = ctx.y, z = ctx.z },
+                    metadata = { tag = 'table' },
+                })
 
                 assertOk(data, why, 'a table with x/y/z was read as coordinates')
                 local rows = droppedRows()
                 assertEqual(#rows, 1, 'row created')
-                -- Where it landed and what it carries, as test 2 checks for the vector. A row count
-                -- alone passes when the table is mistaken for METADATA and the coordinates are
-                -- taken from somewhere else — the exact confusion the two-shape signature invites.
+                -- Where it landed and what it carries. A row count alone passes when the
+                -- coordinates are taken from somewhere else.
                 assertTrue(math.abs(rows[1].x - ctx.x) < 0.5, 'x was taken from the table')
                 assertTrue(math.abs(rows[1].z - ctx.z) < 0.5, 'z was taken from the table')
                 assertTrue(rows[1].metadata:find('table', 1, true) ~= nil,
-                    'the metadata that follows the table was stored as metadata')
+                    'the metadata was stored as metadata')
+            end,
+        },
+        {
+            name = 'The old positional call is refused, saying so, and nothing is made',
+            fn = function(source, ctx)
+                -- A resource written against the old signature must hear why, not lose the item.
+                clearDropped(ctx)
+                local data, why = exports.whip_core:CreateGroundItem(
+                    ITEM, 2, { tag = 'positional' }, ctx.x, ctx.y, ctx.z, 0.0)
+
+                assertFalse(data, 'no row was created')
+                assertTrue(type(why) == 'string' and why:find('one table', 1, true) ~= nil,
+                    'the reason names the one-table form (got: ' .. tostring(why) .. ')')
+                assertEqual(#droppedRows(), 0, 'nothing reached the database')
             end,
         },
         {
             name = 'Metadata carrying x/y/z is still metadata, not coordinates',
             fn = function(source, ctx)
-                -- The ambiguity in accepting both shapes. An item whose METADATA happens to
-                -- record a position — a map marker, a saved waypoint — must not be mistaken
-                -- for the position to drop it at. The 4th argument being a number settles it.
+                -- An item whose METADATA happens to record a position (a map marker, a saved
+                -- waypoint) must not be mistaken for the position to drop it at.
                 clearDropped(ctx)
-                local data, why = exports.whip_core:CreateGroundItem(
-                    ITEM, 1, { x = 111.0, y = 222.0, z = 333.0, tag = 'marker' },
-                    ctx.x, ctx.y, ctx.z)
+                local data, why = exports.whip_core:CreateGroundItem({
+                    item = ITEM, amount = 1, coords = vector3(ctx.x, ctx.y, ctx.z),
+                    metadata = { x = 111.0, y = 222.0, z = 333.0, tag = 'marker' },
+                })
 
                 assertOk(data, why, 'created')
                 local rows = droppedRows()
@@ -162,7 +162,9 @@ RegisterTestModule({
                 -- pcall, and the item vanished with no error anyone would see. It must now
                 -- come back as a clear failure so the caller can keep the item.
                 clearDropped(ctx)
-                local data, why = exports.whip_core:CreateGroundItem(ITEM, 1, { tag = 'nowhere' })
+                local data, why = exports.whip_core:CreateGroundItem({
+                    item = ITEM, amount = 1, coords = { tag = 'nowhere' }, metadata = { tag = 'nowhere' },
+                })
 
                 -- assertFalse, NOT assertNil — the refusal is `false, reason` now, see below.
                 assertFalse(data, 'no row was created')

@@ -1755,7 +1755,7 @@ local enduranceSystems = {
         fn = function(source)
             local ped = GetPlayerPed(source)
             local pos = GetEntityCoords(ped)
-            local gItem = exports.whip_core:CreateGroundItem('food', 1, nil, pos.x, pos.y, pos.z + 1, 0, nil)
+            local gItem = exports.whip_core:CreateGroundItem({ item = 'food', amount = 1, coords = vector3(pos.x, pos.y, pos.z + 1) })
             if not gItem then return false, 'CreateGroundItem failed' end
             local nearby = exports.whip_core:GetGroundItemsNearby(pos.x, pos.y, pos.z, 50)
             if not nearby then return false, 'GetNearby failed' end

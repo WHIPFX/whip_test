@@ -437,7 +437,8 @@ local function sayHang(id)
                 key, m.speedMax or 0, m.tieMax or 0, m.tieMean or 0, m.pelvisMax or 0, m.footMax or 0, m.relMax or 0,
                 m.rearmed or 0, m.retied or 0, (m.stretchMax or 0) * 100, m.nodeSpeedMax or 0,
                 m.costUs and ('%.0f'):format(m.costUs) or '-'))
-            print(('[whip_test]           %s%s'):format(messLine(m), m.ownBody and '' or ' (hanging by the animation: no ragdoll)'))
+            print(('[whip_test]           %s%s'):format(messLine(m), m.ownBody and (' (ragdoll, point: ' .. tostring(m.point) .. ')')
+                or ' (hanging by the animation: no ragdoll)'))
             -- The flying one, band by band of the chopper's speed: the worst of the hand, the body, its speed
             if SCENARIOS[id].move and type(m.bands) == 'table' then
                 local keys = {}

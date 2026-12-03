@@ -524,7 +524,7 @@ local function measureHang(a, heli, ped)
     return {
         engine = s and s.engine or false,
         frames = m.frames, seconds = m.time, fps = m.time > 0 and m.frames / m.time or 0.0,
-        ownBody = first.ownBody == true, tied = first.tied == true,
+        ownBody = first.ownBody == true, tied = first.tied == true, point = first.point or false,
         speedMax = m.speedMax,
         hangingShare = m.hanging / n,
         tieMean = m.tieSum / math.max(1, m.hanging), tieMax = m.tieMax,

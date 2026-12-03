@@ -141,6 +141,7 @@ ASK.ropeRun = function(a)
         nodeSpeedSum = 0.0, nodeSpeedMax = 0.0, restFrames = 0, frontSpeedMax = 0.0, backSpeedMax = 0.0,
         frontRock = 0.0, backRock = 0.0, pullMax = 0.0, pullSum = 0.0, frontSpinMax = 0.0, backSpinMax = 0.0,
         pullGapMax = 0.0, frontFarthest = 0.0, frontBack = 0.0,
+        restWhy = {},   -- [why it is not resting (whip_rope's own words), or 'resting'] = frames
     }
     local series = {}
     local last = nil
@@ -182,6 +183,8 @@ ASK.ropeRun = function(a)
             m.nodeSpeedSum = m.nodeSpeedSum + s.nodeSpeed
             if s.nodeSpeed > m.nodeSpeedMax then m.nodeSpeedMax = s.nodeSpeed end
             if s.resting then m.restFrames = m.restFrames + 1 end
+            local why = s.restWhy or 'not looked at yet'
+            m.restWhy[why] = (m.restWhy[why] or 0) + 1
         end
         local t = (GetGameTimer() - t0) / 1000.0
         if t >= nextSample then
@@ -238,6 +241,14 @@ ASK.ropeRun = function(a)
         nodeSpeedMean = m.nodeSpeedSum / n,
         nodeSpeedMax = m.nodeSpeedMax,
         restShare = m.restFrames / n,
+        -- Why it was not resting, each reason's share of the frames; what last woke it, and how often
+        restWhy = (function()
+            local out = {}
+            for why, frames in pairs(m.restWhy) do out[why] = math.floor(frames / n * 1000 + 0.5) / 1000 end
+            return out
+        end)(),
+        wokeWhy = last and last.wokeWhy or false,
+        wokeCount = last and last.wokeCount or 0,
         masses = last and { origin = last.originMass, tail = last.tailMass } or false,
         series = series,
     }

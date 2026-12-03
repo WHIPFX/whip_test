@@ -222,11 +222,26 @@ local function sane(c, x)
             c.frontSpinMax or 0, c.backSpinMax or 0))
 end
 
+--- Why a run's rope was not resting: its reasons by share of the frames, most first, and what last woke it.
+local function restLine(m)
+    if type(m.restWhy) ~= 'table' then return '' end
+    local list = {}
+    for why, share in pairs(m.restWhy) do list[#list + 1] = { why, share } end
+    table.sort(list, function(a, b) return a[2] > b[2] end)
+    local parts = {}
+    for i = 1, math.min(3, #list) do parts[i] = ('%s %.0f%%'):format(list[i][1], list[i][2] * 100) end
+    local woke = m.wokeWhy and ('; woken %d times, last: %s'):format(m.wokeCount or 0, m.wokeWhy) or ''
+    return table.concat(parts, ', ') .. woke
+end
+
 local function say(id)
     print(('[whip_test] rope: %s'):format(SCENARIOS[id].label))
     for _, key in ipairs({ 'none', 'classic', 'xpbd' }) do
         local m = runs[id] and runs[id][key]
-        if m then print(('[whip_test]   %-7s %s'):format(key, line(m))) end
+        if m then
+            print(('[whip_test]   %-7s %s'):format(key, line(m)))
+            if key ~= 'none' then print(('[whip_test]           rest: %s'):format(restLine(m))) end
+        end
     end
 end
 

@@ -142,7 +142,9 @@ ASK.ropeRun = function(a)
         frontRock = 0.0, backRock = 0.0, pullMax = 0.0, pullSum = 0.0, frontSpinMax = 0.0, backSpinMax = 0.0,
         pullGapMax = 0.0, frontFarthest = 0.0, frontBack = 0.0,
         restWhy = {},   -- [why it is not resting (whip_rope's own words), or 'resting'] = frames
+        moves = {},     -- each time a node kept it from resting by moving: which, its move (mm), its height over ground
     }
+    local lastMoveAt = nil
     local series = {}
     local last = nil
     local t0 = GetGameTimer()
@@ -185,6 +187,17 @@ ASK.ropeRun = function(a)
             if s.resting then m.restFrames = m.restFrames + 1 end
             local why = s.restWhy or 'not looked at yet'
             m.restWhy[why] = (m.restWhy[why] or 0) + 1
+            local mv = s.restMoved
+            if type(mv) == 'table' and mv.at ~= lastMoveAt and #m.moves < 80 then
+                lastMoveAt = mv.at
+                m.moves[#m.moves + 1] = {
+                    t = math.floor((GetGameTimer() - t0) / 10 + 0.5) / 100,
+                    node = mv.node, of = mv.of,
+                    x = math.floor(mv.x * 10000 + 0.5) / 10, y = math.floor(mv.y * 10000 + 0.5) / 10,
+                    z = math.floor(mv.z * 10000 + 0.5) / 10,
+                    ground = mv.ground and math.floor(mv.ground * 10000 + 0.5) / 10 or false,
+                }
+            end
         end
         local t = (GetGameTimer() - t0) / 1000.0
         if t >= nextSample then
@@ -247,6 +260,7 @@ ASK.ropeRun = function(a)
             for why, frames in pairs(m.restWhy) do out[why] = math.floor(frames / n * 1000 + 0.5) / 1000 end
             return out
         end)(),
+        moves = m.moves,
         wokeWhy = last and last.wokeWhy or false,
         wokeCount = last and last.wokeCount or 0,
         masses = last and { origin = last.originMass, tail = last.tailMass } or false,

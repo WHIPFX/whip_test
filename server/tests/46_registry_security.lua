@@ -408,6 +408,9 @@ RegisterTestModule({
             -- waiting export could never be reached: FiveM's export call waits by itself and throws
             -- "attempt to yield" before Whip.call saw the export's answer, so the caller heard
             -- "failed" while the export ran on. A sort comparator is such a place.
+            -- Called in line there, the export's wait also left a wake-up behind on FiveM's Enhanced server: it
+            -- cut short this thread's next wait when the bar ended, and so on for every wait after (or crashed the
+            -- server once the thread was gone). Whip.call now starts it in a thread of its own.
             name = 'Whip.call where nothing can wait: a plain export answers, a waiting one says it STARTED',
             fn = function(source)
                 local plain, waited, why
@@ -418,11 +421,15 @@ RegisterTestModule({
                     end
                     return a < b
                 end)
+                local t0 = GetGameTimer()
                 Wait(900)   -- the bar runs on in whip_core; let it end before the next test
+                local slept = GetGameTimer() - t0
                 assertType(plain, 'table', 'a plain export answers as usual')
                 assertFalse(waited, 'a waiting export cannot answer here')
                 assertTrue(tostring(why):find('STARTED', 1, true) ~= nil,
                     ('and says it started, not that it failed (got "%s")'):format(tostring(why)))
+                assertTrue(slept >= 880,
+                    ('and this thread was left alone: its next Wait(900) lasted %d ms (cut short when the bar ended means a wake-up was left behind)'):format(slept))
             end,
         },
         {

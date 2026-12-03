@@ -140,6 +140,7 @@ ASK.ropeRun = function(a)
         stretchMax = -1.0, stretchSum = 0.0, tensionMax = 0.0, tensionSum = 0.0,   -- (a slack rope's stretch is below 0)
         nodeSpeedSum = 0.0, nodeSpeedMax = 0.0, restFrames = 0, frontSpeedMax = 0.0, backSpeedMax = 0.0,
         frontRock = 0.0, backRock = 0.0, pullMax = 0.0, pullSum = 0.0, frontSpinMax = 0.0, backSpinMax = 0.0,
+        pullGapMax = 0.0, frontFarthest = 0.0, frontBack = 0.0,
     }
     local series = {}
     local last = nil
@@ -156,6 +157,10 @@ ASK.ropeRun = function(a)
         if bs > m.backSpeedMax then m.backSpeedMax = bs end
         m.frontRock = m.frontRock + (fv.x * fv.x + fv.y * fv.y + fv.z * fv.z)
         m.backRock = m.backRock + (bv.x * bv.x + bv.y * bv.y + bv.z * bv.z)
+        -- How far the front car has come, and the most it was pulled back from its farthest (a car thrown back)
+        local fdNow = flat(GetEntityCoords(front) - frontAt0)
+        if fdNow > m.frontFarthest then m.frontFarthest = fdNow end
+        if m.frontFarthest - fdNow > m.frontBack then m.frontBack = m.frontFarthest - fdNow end
         -- How fast each car turns about its upright (a car spun out by the rope)
         local fr, br = GetEntityRotationVelocity(front), GetEntityRotationVelocity(back)
         if math.abs(fr.z) > m.frontSpinMax then m.frontSpinMax = math.abs(fr.z) end
@@ -171,6 +176,9 @@ ASK.ropeRun = function(a)
             local given = math.max(s.originPull or s.origin or 0.0, s.tailPull or s.tail or 0.0)
             m.pullSum = m.pullSum + given
             if given > m.pullMax then m.pullMax = given end
+            -- Both ends pulled: how far apart the two pulls are (a rope pulls each end as hard)
+            local po, pt = s.originPull or 0.0, s.tailPull or 0.0
+            if po > 0.0 and pt > 0.0 and math.abs(po - pt) > m.pullGapMax then m.pullGapMax = math.abs(po - pt) end
             m.nodeSpeedSum = m.nodeSpeedSum + s.nodeSpeed
             if s.nodeSpeed > m.nodeSpeedMax then m.nodeSpeedMax = s.nodeSpeed end
             if s.resting then m.restFrames = m.restFrames + 1 end
@@ -225,6 +233,8 @@ ASK.ropeRun = function(a)
         pullMean = m.pullSum / n,
         frontSpinMax = m.frontSpinMax,
         backSpinMax = m.backSpinMax,
+        pullGapMax = m.pullGapMax,
+        frontBack = m.frontBack,
         nodeSpeedMean = m.nodeSpeedSum / n,
         nodeSpeedMax = m.nodeSpeedMax,
         restShare = m.restFrames / n,

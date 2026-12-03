@@ -8,11 +8,13 @@
 -- or standing aside. The tester's game reads the rope every frame (whip_rope's GetRopeState) and times whip_rope with
 -- whip_core's /whipcost sections (client/rope_kit.lua).
 --
--- CLASSIC IS THE BASELINE: each check asks XPBD to do what Classic does, near enough — come to rest, leave a slack
--- rope's car alone, tow a car, stretch under a heavy pull and a snag, cost no more than half as much again — and every
--- run with a rope is checked for what a glitch shows (sane): a pull far harder than Classic's, a rope stretched past
--- its hard stop, nodes flying about, a car spun by the rope, a braked truck dragged that Classic cannot move. Every
--- number of every run goes into rope_results.json in this resource's folder, and a table into the server console.
+-- CLASSIC IS A REFERENCE, NOT THE TRUTH: it is a tuned model, and has faults of its own (a strong car stretches its
+-- rope to more than twice its length). The checks ask XPBD to do what Classic does where Classic is right (come to
+-- rest, leave a slack rope's car alone, tow a car, stretch under a snag, cost no more than half as much again), and
+-- every run with a rope for what real physics rules out (sane): one end pulled harder than the other, a pull past the
+-- rope's ceiling, a car thrown back further than Classic throws it, a rope stretched further than Classic's, nodes
+-- flying about, a car spun by the rope, a braked truck dragged that Classic cannot move. Every number of every run
+-- goes into rope_results.json in this resource's folder, and a table into the server console.
 --
 -- Needs whip_rope with its GetRopeState export, whip_core's settings page (a permanent admin), and room at the field.
 
@@ -50,7 +52,10 @@ local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'stro
 
 -- A glitch, as the checks read one (sane): XPBD's run of a scenario against Classic's
 local MOST_STRETCH = 0.6      -- past its hard stop (35%) a car hitting it fast runs on a little: never this far
-local PULL_SHARE, PULL_MORE = 1.6, 5000.0   -- a pull no harder than Classic's this much and this many N
+                              -- (unless Classic's own goes further: GTA's tyres can out-pull either rope's ceiling)
+local MAX_ACCELERATION, BASE_KG = 20.0, 1500.0   -- whip_rope's Xpbd.MaxAcceleration default: the rope's ceiling
+local PULL_GAP = 1.0          -- N: both ends pulled as hard (one pull for the rope)
+local BACK_MORE = 1.0         -- m: a car thrown back no further than under Classic, give or take this
 local NODE_SHARE, NODE_MORE = 1.5, 2.0      -- its fastest node no faster than Classic's this much and this many m/s
 local SPIN_MORE = 0.5         -- rad/s: no car turned faster than under Classic by more than this
 
@@ -199,9 +204,16 @@ end
 
 --- What every run with a rope is checked for: XPBD (x) against Classic (c) on the same, nothing a glitch shows.
 local function sane(c, x)
-    assertTrue((x.pullMax or 0) <= (c.pullMax or 0) * PULL_SHARE + PULL_MORE,
-        ('XPBD pulls no harder than Classic, near enough: %.0f N, Classic %.0f N'):format(x.pullMax or 0, c.pullMax or 0))
-    assertTrue(x.stretchMax <= MOST_STRETCH,
+    assertTrue((x.pullGapMax or 0) <= PULL_GAP,
+        ('XPBD pulls both ends as hard: they were %.0f N apart at most'):format(x.pullGapMax or 0))
+    local lighter = math.min(x.masses and tonumber(x.masses.origin) or BASE_KG, x.masses and tonumber(x.masses.tail) or BASE_KG)
+    local ceiling = MAX_ACCELERATION * math.max(BASE_KG, lighter)
+    assertTrue((x.pullMax or 0) <= ceiling + 1.0,
+        ('XPBD pulls within the rope\'s ceiling: %.0f N at most, the ceiling %.0f N (Classic %.0f N)'):format(x.pullMax or 0,
+            ceiling, c.pullMax or 0))
+    assertTrue((x.frontBack or 0) <= (c.frontBack or 0) + BACK_MORE,
+        ('the car is never thrown back: pulled back %.2f m at most, Classic %.2f m'):format(x.frontBack or 0, c.frontBack or 0))
+    assertTrue(x.stretchMax <= math.max(MOST_STRETCH, c.stretchMax),
         ('XPBD\'s rope stays near its hard stop: stretched %.0f%% at most (Classic %.0f%%)'):format(x.stretchMax * 100, c.stretchMax * 100))
     assertTrue(x.nodeSpeedMax <= c.nodeSpeedMax * NODE_SHARE + NODE_MORE,
         ('XPBD\'s rope no wilder than Classic\'s: its fastest node %.1f m/s, Classic %.1f m/s'):format(x.nodeSpeedMax, c.nodeSpeedMax))

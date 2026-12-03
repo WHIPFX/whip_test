@@ -742,6 +742,90 @@ ASK.ropeHoldCars = function(a)
     return { owned = owned }
 end
 
+--- HOW MUCH OF A PUSH A CAR IN THE AIR FEELS, by way of pushing it (server/tests/92_rope.lua's push). A car hanging
+--- still from a rope felt 42% of the rope's pull, pushed every frame or 120 times a second alike: not how often, but
+--- how. The car is let go in the air and, each frame, pushed up by just what gravity takes from it that frame (g x the
+--- frame's time), one way at a time: pushed fully, it hangs where it is; the share it feels is 1 - its fall over the
+--- free fall's. whip_rope's own way (client/physics.lua push: the speed change in the car's own axes from
+--- GetEntityMatrix, an impulse with the up vector ignored, scaled by its mass) first. Also: does GetEntityMatrix give
+--- forward, right, up in that order (whip_rope reads them so)? a = { car, at, view, cam, home }
+local PUSH_RUN_S, PUSH_FROM_S = 1.2, 0.2
+local PUSH_WAYS = {
+    { id = 'whip_rope', label = 'whip_rope\'s: own axes, impulse, up vector ignored', push = function(car, dv)
+        local fwd, right, up = GetEntityMatrix(car)
+        ApplyForceToEntity(car, 1, dv * right.z, dv * fwd.z, dv * up.z, 0.0, 0.0, 0.0, 0, true, true, true, false, true)
+    end },
+    { id = 'own_up', label = 'own axes, impulse, up vector kept', push = function(car, dv)
+        local fwd, right, up = GetEntityMatrix(car)
+        ApplyForceToEntity(car, 1, dv * right.z, dv * fwd.z, dv * up.z, 0.0, 0.0, 0.0, 0, true, false, true, false, true)
+    end },
+    { id = 'world', label = 'world axes, impulse', push = function(car, dv)
+        ApplyForceToEntity(car, 1, 0.0, 0.0, dv, 0.0, 0.0, 0.0, 0, false, true, true, false, true)
+    end },
+    { id = 'world_up', label = 'world axes, impulse, up vector kept', push = function(car, dv)
+        ApplyForceToEntity(car, 1, 0.0, 0.0, dv, 0.0, 0.0, 0.0, 0, false, false, true, false, true)
+    end },
+    { id = 'com', label = 'at its centre of mass, impulse', push = function(car, dv)
+        ApplyForceToEntityCenterOfMass(car, 1, 0.0, 0.0, dv, false, false, true, false)
+    end },
+    { id = 'speed', label = 'its speed set', push = function(car, dv)
+        local v = GetEntityVelocity(car)
+        SetEntityVelocity(car, v.x, v.y, v.z + dv)
+    end },
+    { id = 'none', label = 'not pushed (the free fall)', push = function() end },
+}
+
+ASK.ropePushTest = function(a)
+    holdTester(a.view)
+    camOn(a.cam)
+    local car = waitFor(function() local x = entityOfNet(a.car) return x ~= 0 and yes(DoesEntityExist(x)) and x or nil end, 15000)
+    if not car then putDown(a.home) return { error = 'the car never reached this game' } end
+    local owned = own(car)
+    holdAt(car, a.at)
+    Wait(PAUSE_MS)
+    -- GetEntityMatrix's order, against the car's forward
+    local f, r = GetEntityMatrix(car)
+    local fw = GetEntityForwardVector(car)
+    local matrix = { firstIsForward = r2(f.x * fw.x + f.y * fw.y + f.z * fw.z), secondIsForward = r2(r.x * fw.x + r.y * fw.y + r.z * fw.z) }
+
+    local ways = {}
+    local done, err = pcall(function()
+        for _, way in ipairs(PUSH_WAYS) do
+            holdAt(car, a.at)
+            Wait(PAUSE_MS)
+            FreezeEntityPosition(car, false)
+            ActivatePhysics(car)
+            SetEntityVelocity(car, 0.0, 0.0, -0.01)
+            local t0, v0, t1, v1, frames = GetGameTimer(), nil, nil, nil, 0
+            while true do
+                local t = (GetGameTimer() - t0) / 1000.0
+                if t >= PUSH_RUN_S then break end
+                way.push(car, 9.81 * GetFrameTime())
+                local vz = GetEntityVelocity(car).z
+                if t >= PUSH_FROM_S then
+                    if not v0 then v0, t1 = vz, t end
+                    v1 = vz
+                    frames = frames + 1
+                end
+                Wait(0)
+            end
+            local span = (GetGameTimer() - t0) / 1000.0 - (t1 or PUSH_FROM_S)
+            ways[#ways + 1] = { id = way.id, label = way.label, frames = frames,
+                accel = (v0 and v1 and span > 0) and math.floor((v1 - v0) / span * 1000 + 0.5) / 1000 or false }
+        end
+    end)
+    holdAt(car, a.at)
+    putDown(a.home)
+    if not done then return { error = 'the run failed: ' .. tostring(err) } end
+    -- The share each way gave: its fall over the free fall's (1: hangs where it is)
+    local free = nil
+    for _, w in ipairs(ways) do if w.id == 'none' then free = w.accel end end
+    for _, w in ipairs(ways) do
+        w.share = (free and free < -0.5 and w.accel) and math.floor((1.0 - w.accel / free) * 1000 + 0.5) / 1000 or false
+    end
+    return { owned = owned, matrix = matrix, ways = ways, freeFall = free or false }
+end
+
 --- A car hanging from a rope tied to a point in the air (server/tests/92_rope.lua's hangcar): how much of the rope's
 --- pull reaches a car off the ground. Hanging still, the rope holds up just its weight: a rope saying it pulls more
 --- than that while the car hangs still is pulling harder than the car feels. a = { rope, car (netId), at (where it is

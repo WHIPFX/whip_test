@@ -74,13 +74,16 @@ local SCENARIOS = {
     -- 10 m rope from one car's nose to the other's, the cars 13 m apart facing each other
     catch = { kind = 'catch', label = 'A rope between two falling cars, caught by a rope stretched 100 m up', car = WEAK,
               span = 10.4, length = 10.0, cross = 10.0, carsApart = 13.0, above = 4.0, settle = 2, seconds = 10, depth = 15.0 },
+    -- A car let go in the air and pushed up each frame by what gravity takes from it, each way of pushing in turn
+    push = { kind = 'push', label = 'How much of a push a car in the air feels, by way of pushing (100%: it hangs where it is)',
+             car = WEAK },
     -- A 5 m rope from a point 100 m up to a car's roof, the car held 0.5 m under where the rope is straight, let go
     hangcar = { kind = 'hangcar', label = 'A car hanging from a rope tied to a point in the air: does it feel the rope\'s pull?',
                 car = WEAK, length = 5.0, slack = 0.5, roof = 0.8, settle = 2, seconds = 8 },
 }
 -- Rope benchmark: the cars on the ground (and what each engine costs). Rope logic: up in the air.
 local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'strong' }
-local LOGIC_ORDER = { 'hover', 'flying', 'hangcar', 'catch' }
+local LOGIC_ORDER = { 'hover', 'flying', 'push', 'hangcar', 'catch' }
 
 -- A glitch, as the checks read one (sane): XPBD's run of a scenario against Classic's
 local MOST_STRETCH = 0.6      -- past its hard stop (35%) a car hitting it fast runs on a little: never this far
@@ -376,22 +379,28 @@ local function runCatch(source, ctx, id, engine)
     return m
 end
 
---- `fn` with whip_rope's setting `path` at `value`, put back after as it was (its saved value, or none).
-local function withRopeSetting(source, path, value, fn)
-    local item = ropeSetting(source, path)
-    assertTrue(item ~= nil, 'whip_rope has the setting ' .. path .. ' (this branch\'s)')
-    local ok, why = setRope(source, { path = path, value = value })
-    assertTrue(ok, ('whip_rope\'s %s set to %s (%s)'):format(path, tostring(value), tostring(why)))
+--- The push test: a car held 100 m over the field, let go and pushed each way in turn (client/rope_kit.lua
+--- ropePushTest). No rope: the same in both engines, run once.
+local function runPushTest(source, ctx, id)
+    local sc = SCENARIOS[id]
+    standAside(source)
     Wait(PAUSE_MS)
-    local done, res = pcall(fn)
-    if item.saved == item.default then
-        setRope(source, { path = path, reset = true })
-    else
-        setRope(source, { path = path, value = item.saved })
-    end
+    local h = DK.FIELD.heading
+    local at = DK.at(30, 0)
+    at.z, at.heading = DK.FIELD.z + CATCH_HEIGHT, h
+    local side = DK.at(30, -15)
+    local cam = { x = side.x, y = side.y, z = at.z, tx = at.x, ty = at.y, tz = at.z - 2.0, fov = 50.0 }
+    local view = { x = cam.x, y = cam.y, z = cam.z - 3.0, heading = (h - 90.0) % 360.0 }
+    local vid, net = vehicleAt(source, ctx, sc.car, at, 'P')
     Wait(PAUSE_MS)
-    if not done then error(res, 0) end
-    return res
+    local m, answered = DK.ask(source, 'ropePushTest', { car = net, at = at, view = view, cam = cam, home = homeSpot() }, 90000)
+    Wait(PAUSE_MS)
+    exports.whip_core:DespawnVehicle(vid)
+    Wait(AFTER_RUN_MS)
+    assertTrue(answered and type(m) == 'table', 'the tester\'s game ran it')
+    assertTrue(not m.error, tostring(m.error))
+    runs[id] = { all = m }
+    return m
 end
 
 --- The hanging car in `engine`: a rope from a point 100 m over the field to a car held under it, the car let go. Kept
@@ -575,7 +584,7 @@ end
 
 local function sayHangCar(id)
     print(('[whip_test] rope: %s'):format(SCENARIOS[id].label))
-    for _, key in ipairs({ 'classic', 'xpbd', 'xpbd every frame' }) do
+    for _, key in ipairs(ENGINES) do
         local m = runs[id] and runs[id][key]
         if m then
             print(('[whip_test]   %-16s hangs %.2f m under the tie (lowest %.2f), %.2f m/s at the end; weighs %s N, the rope says it pulls %s N hanging still (stretch %s): the car feels %s of it; rope %s us/frame'):format(
@@ -833,14 +842,29 @@ RegisterTestModule({
             end,
         },
         {
+            name = 'How much of a push a car in the air feels, by way of pushing: whip_rope\'s way gives it all',
+            fn = function(source, ctx)
+                local m = runPushTest(source, ctx, 'push')
+                print(('[whip_test] rope: %s'):format(SCENARIOS.push.label))
+                print(('[whip_test]   free fall %s m/s2; GetEntityMatrix: its first vector against the car\'s forward %s, its second %s'):format(
+                    tostring(m.freeFall), tostring(m.matrix and m.matrix.firstIsForward), tostring(m.matrix and m.matrix.secondIsForward)))
+                local mine = nil
+                for _, w in ipairs(m.ways or {}) do
+                    print(('[whip_test]   %-52s falls %7s m/s2: %s of the push felt'):format(w.label, tostring(w.accel),
+                        w.share and ('%.0f%%'):format(w.share * 100) or '?'))
+                    if w.id == 'whip_rope' then mine = w end
+                end
+                assertTrue(m.freeFall and m.freeFall < -5.0, ('the car fell when not pushed (%s m/s2)'):format(tostring(m.freeFall)))
+                assertTrue(mine and mine.share and mine.share > 0.9,
+                    ('whip_rope\'s way of pushing a car gives it the push (%s of it felt)'):format(
+                        mine and mine.share and ('%.0f%%'):format(mine.share * 100) or '?'))
+            end,
+        },
+        {
             name = 'A car hanging from a rope tied to a point in the air: it hangs, and feels the pull the rope says it gives',
             fn = function(source, ctx)
                 local c = runHangCar(source, ctx, 'hangcar', 'classic')
                 local x = runHangCar(source, ctx, 'hangcar', 'xpbd')
-                -- XPBD again with the pull handed every frame (Xpbd.PushHz 0): what a car feels pushed every frame
-                withRopeSetting(source, 'Xpbd.PushHz', 0, function()
-                    return runHangCar(source, ctx, 'hangcar', 'xpbd', 'xpbd every frame')
-                end)
                 sayHangCar('hangcar')
                 local L = SCENARIOS.hangcar.length
                 -- (XPBD first: a check that fails ends the test, and Classic's would hide XPBD's)

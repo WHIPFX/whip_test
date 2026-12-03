@@ -73,7 +73,7 @@ local SCENARIOS = {
     -- A 10 m rope between two points 10.4 m apart (4% stretched: straight, a little taut), and across it, 4 m above, a
     -- 10 m rope from one car's nose to the other's, the cars 13 m apart facing each other
     catch = { kind = 'catch', label = 'A rope between two falling cars, caught by a rope stretched 100 m up', car = WEAK,
-              span = 10.4, length = 10.0, cross = 10.0, carsApart = 13.0, above = 4.0, settle = 2, seconds = 10, depth = 15.0 },
+              span = 10.4, length = 10.0, cross = 10.0, carsApart = 13.0, above = 4.0, settle = 2, seconds = 10, depth = 20.0 },
     -- A car let go in the air and pushed up each frame by what gravity takes from it, each way of pushing in turn
     push = { kind = 'push', label = 'How much of a push a car in the air feels, by way of pushing (100%: it hangs where it is)',
              car = WEAK },

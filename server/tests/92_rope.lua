@@ -425,6 +425,16 @@ local function messLine(m)
     if type(m.letGoAt) == 'table' then
         return ('off the rope at %.1f m/s, %.1f s in'):format(m.letGoAt.speed or 0, m.letGoAt.t or 0)
     end
+    -- Brief slips (the hand off and straight back, under a quarter second): said, not a failure
+    if (m.slipCount or 0) > 0 and type(m.slips) == 'table' then
+        local longest = nil
+        for _, s in ipairs(m.slips) do
+            if not longest or (s.seconds or 0) > (longest.seconds or 0) then longest = s end
+        end
+        return ('held together (%d brief slip%s, the longest %.2f s at %.0f m/s: %s)'):format(m.slipCount,
+            m.slipCount == 1 and '' or 's', longest and longest.seconds or 0, longest and longest.speed or 0,
+            longest and tostring(longest.why) or '?')
+    end
     return 'held together'
 end
 
@@ -680,6 +690,8 @@ RegisterTestModule({
                 local x = runCatch(source, ctx, 'catch', 'xpbd')
                 sayCatch('catch')
                 for _, m in ipairs({ c, x }) do
+                    assertTrue(m.released, ('%s: the cars were let go and fell (they hung where they were held: %.1f / %.1f m over the rope)'):format(
+                        m.engine, -(m.below1 or 0), -(m.below2 or 0)))
                     assertTrue(m.caught, ('%s: the stretched rope catches the falling one and holds both cars (%.1f / %.1f m under it at the end%s)'):format(
                         m.engine, m.below1 or 0, m.below2 or 0, m.offAt and (', off it at ' .. tostring(m.offAt) .. ' s') or ''))
                     if m.caught then

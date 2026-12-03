@@ -302,8 +302,9 @@ end
 local R_HAND, PELVIS, L_FOOT, R_FOOT = 57005, 11816, 14201, 52301
 -- A body that has come apart, as a hang reads one: the hand this far from its node on the rope (torn off it), or the
 -- pelvis or a foot this far from the hand (hanging by one hand a person reaches about 1.3 m from hand to pelvis and
--- 2.3 m to a foot: past these the ragdoll is stretched), for MESS_FRAMES frames in a row
-local TORN_TIE, TORN_PELVIS, TORN_FOOT, MESS_FRAMES = 1.0, 1.6, 2.8, 3
+-- 2.3 m to a foot: past these the ragdoll is stretched) for MESS_SECONDS in a row. Shorter, from MESS_FRAMES frames
+-- in a row, a slip: counted and kept (one of 10 frames at 33 m/s, the hand back on the rope at once, came apart before)
+local TORN_TIE, TORN_PELVIS, TORN_FOOT, MESS_FRAMES, MESS_SECONDS = 1.0, 1.6, 2.8, 3, 0.25
 local SPEED_BAND = 5.0   -- m/s: a flying hang's numbers kept for each band of the chopper's speed
 
 local function r2(v) return math.floor(v * 100 + 0.5) / 100 end
@@ -436,7 +437,8 @@ local function measureHang(a, heli, ped)
     local cost = costFrom(total)
     local m = {
         frames = 0, time = 0.0, hanging = 0, tieSum = 0.0, tieMax = 0.0, pelvisMax = 0.0, footMax = 0.0, relMax = 0.0,
-        messFrames = 0, messRun = 0, messAt = false, speedMax = 0.0,
+        messFrames = 0, messRun = 0, messRunS = 0.0, messFrom = nil, messAt = false, speedMax = 0.0, slips = {},
+        slipCount = 0,
         stretchMax = -1.0, nodeSpeedSum = 0.0, nodeSpeedMax = 0.0, letGoAt = false,
     }
     local bands, series = {}, {}
@@ -452,7 +454,8 @@ local function measureHang(a, heli, ped)
             SetEntityVelocity(heli, fx * want, fy * want, 0.0)
             SetEntityRotation(heli, 0.0, 0.0, heading, 2, true)
         end
-        m.frames, m.time = m.frames + 1, m.time + GetFrameTime()
+        local fdt = GetFrameTime()
+        m.frames, m.time = m.frames + 1, m.time + fdt
         local hv = GetEntityVelocity(heli)
         local speed = #hv
         if speed > m.speedMax then m.speedMax = speed end
@@ -478,12 +481,21 @@ local function measureHang(a, heli, ped)
             local why = (tie > TORN_TIE and 'the hand off the rope') or (pelvis > TORN_PELVIS and 'the body stretched (hand to pelvis)')
                 or (foot > TORN_FOOT and 'the body stretched (hand to feet)') or nil
             if why then
-                m.messFrames, m.messRun = m.messFrames + 1, m.messRun + 1
-                if m.messRun >= MESS_FRAMES and not m.messAt then
-                    m.messAt = { t = r2(t), speed = r2(speed), why = why, tie = r2(tie), pelvis = r2(pelvis), foot = r2(foot), rel = r2(rel) }
+                m.messFrames, m.messRun, m.messRunS = m.messFrames + 1, m.messRun + 1, m.messRunS + fdt
+                if not m.messFrom then
+                    m.messFrom = { t = r2(t), speed = r2(speed), why = why, tie = r2(tie), pelvis = r2(pelvis), foot = r2(foot), rel = r2(rel) }
                 end
+                if m.messRunS >= MESS_SECONDS and not m.messAt then m.messAt = m.messFrom end
             else
-                m.messRun = 0
+                -- A run that ended before it came apart: a slip
+                if m.messRun >= MESS_FRAMES and m.messRunS < MESS_SECONDS and m.messFrom then
+                    m.slipCount = m.slipCount + 1
+                    if #m.slips < 20 then
+                        local s = m.messFrom
+                        m.slips[#m.slips + 1] = { t = s.t, speed = s.speed, why = s.why, tie = s.tie, seconds = r2(m.messRunS * 1000) / 1000 }
+                    end
+                end
+                m.messRun, m.messRunS, m.messFrom = 0, 0.0, nil
             end
             -- By the chopper's speed (each band of SPEED_BAND m/s): the worst of each
             local key = tostring(math.floor(speed / SPEED_BAND) * SPEED_BAND)
@@ -530,6 +542,7 @@ local function measureHang(a, heli, ped)
         tieMean = m.tieSum / math.max(1, m.hanging), tieMax = m.tieMax,
         pelvisMax = m.pelvisMax, footMax = m.footMax, relMax = m.relMax,
         messAt = m.messAt, messShare = m.messFrames / n, letGoAt = m.letGoAt,
+        slipCount = m.slipCount, slips = m.slips,
         rearmed = math.max(0, (last.rearmed or rearmed0) - rearmed0),
         retied = math.max(0, (last.retied or retied0) - retied0),
         stretchMax = m.stretchMax,
@@ -603,7 +616,13 @@ local function measureCatch(a, cars)
     local seconds = tonumber(a.seconds) or 10.0
     local lowerZ = tonumber(a.lowerZ) or 0.0
     local cost = costFrom(seconds)
-    for i = 1, 2 do FreezeEntityPosition(cars[i], false) end
+    -- Let go as whip_core's noclip lets a car go (client/freecam.lua letGoCar): unfrozen alone a car hangs where it was,
+    -- in the air too (the game leaves a frozen car's physics asleep); woken, and a small push down starts the fall
+    for i = 1, 2 do
+        FreezeEntityPosition(cars[i], false)
+        ActivatePhysics(cars[i])
+        SetEntityVelocity(cars[i], 0.0, 0.0, -0.01)
+    end
     local m = {
         frames = 0, time = 0.0, lowest = math.huge, onFrames = 0, wasOn = false, onAt = false, offAt = false,
         stoppedAt = false, lowerStretchMax = -1.0, upperStretchMax = -1.0, pullMax = 0.0, nodeSpeedMax = 0.0,
@@ -621,6 +640,8 @@ local function measureCatch(a, cars)
         local v1, v2 = GetEntityVelocity(cars[1]), GetEntityVelocity(cars[2])
         if p1.z < m.lowest then m.lowest = p1.z end
         if p2.z < m.lowest then m.lowest = p2.z end
+        -- (Let go at all: falling)
+        if not m.fellAt and (v1.z < -1.0 or v2.z < -1.0) then m.fellAt = r2(t) end
         for i = 1, 2 do
             local w = GetEntityRotationVelocity(cars[i])
             local spin = #w
@@ -672,6 +693,7 @@ local function measureCatch(a, cars)
         below1 = lowerZ - p1.z, below2 = lowerZ - p2.z, lowestBelow = lowerZ - m.lowest,
         apart = math.abs(p1.z - p2.z),
         speedEnd = math.max(#v1, #v2),
+        released = m.fellAt ~= nil and m.fellAt ~= false, fellAt = m.fellAt or false,
         onShare = m.onFrames / n, onAt = m.onAt, offAt = m.offAt, onEnd = on, stoppedAt = m.stoppedAt,
         caught = m.wasOn and on and (lowerZ - math.min(p1.z, p2.z)) < 25.0,
         lowerStretchMax = m.lowerStretchMax, upperStretchMax = m.upperStretchMax,

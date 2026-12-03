@@ -102,7 +102,7 @@ RegisterTestModule({
                 expect(plain({ N('start', 'scenario.started'), N('sp', 'npc.spawn', { npcs = { 'ghost' } }), N('win', 'scenario.succeed') },
                     { { 'start', 'out', 'sp' }, { 'sp', 'out', 'win' } }), false, 'error', 'a placed thing that does not exist', 'sp')
                 expect(plain({ N('start', 'scenario.started'), N('sp', 'npc.spawn', { npcs = { 'car' } }), N('win', 'scenario.succeed') },
-                    { { 'start', 'out', 'sp' }, { 'sp', 'out', 'win' } }, { world = { DK.car('car', F) } }), false, 'error', 'is a vehicle, not a npc', 'sp')
+                    { { 'start', 'out', 'sp' }, { 'sp', 'out', 'win' } }, { world = { DK.car('car', F) } }), false, 'error', 'is a vehicle, not an NPC', 'sp')
                 expect(plain({ N('start', 'scenario.started'), N('give', 'player.giveItem', { item = 'not_an_item_zz' }), N('win', 'scenario.succeed') },
                     { { 'start', 'out', 'give' }, { 'give', 'given', 'win' } }), false, 'error', 'is not an item on this server', 'give')
             end,
@@ -163,7 +163,7 @@ RegisterTestModule({
             fn = function()
                 expect(plain({ N('start', 'scenario.started'), N('pt', 'vehicle.playTake', { car = 'car', take = 99 }), N('win', 'scenario.succeed') },
                     { { 'start', 'out', 'pt' }, { 'pt', 'done', 'win' } }, { world = { DK.car('car', F) } }),
-                    false, 'error', 'pick one of the car\'s driving events', 'pt')
+                    false, 'error', 'pick one of the vehicle\'s driving events', 'pt')
             end,
         },
         {

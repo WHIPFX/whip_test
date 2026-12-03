@@ -9,6 +9,8 @@
 -- animated prop modules (server/tests/91_anim_props.lua) what a ped is playing.
 
 local ASK = {}
+-- Other kits add their own asks to it (client/rope_kit.lua)
+DirectorKitAsk = ASK
 
 local function safe(fn, ...)
     local ok, a, b, c = pcall(fn, ...)

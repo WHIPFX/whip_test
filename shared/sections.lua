@@ -71,6 +71,13 @@ TestSections = {
         },
     },
     {
+        id = 'rope', label = 'Rope engines', icon = '🪢',
+        desc = 'whip_rope\'s Classic and XPBD engines on the same pulls in the real game: parked cars, a slack drive, towing and a snagged truck, and what each costs. Classic is the baseline',
+        modules = {
+            'Rope: Classic vs XPBD',
+        },
+    },
+    {
         id = 'money', label = 'Money & Shops', icon = '💰',
         desc = 'Bank accounts, who can use them, paying and refunds, shops and their stock',
         modules = {

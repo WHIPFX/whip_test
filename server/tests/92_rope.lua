@@ -16,11 +16,22 @@
 -- flying about, a car spun by the rope, a braked truck dragged that Classic cannot move. Every number of every run
 -- goes into rope_results.json in this resource's folder, and a table into the server console.
 --
--- Needs whip_rope with its GetRopeState export, whip_core's settings page (a permanent admin), and room at the field.
+-- UP IN THE AIR, over the field: the tester hanging off a rope under a chopper, hovering and then flying ahead faster
+-- and faster (does the ragdoll hold on, and together? the speed it comes apart at, in each engine); and a rope between
+-- two cars held up 100 m above the field, dropped across a rope stretched between two points in the air (needs whip_rope's
+-- Other ropes and Ropes take each other's weight on: skipped when either is off). The tester is put back on the field
+-- after each, whatever happened.
+--
+-- Needs whip_rope with its GetRopeState export (and HangOnRope for the hangs), whip_core's settings page (a permanent
+-- admin), and room at the field.
 
 local ENGINES = { 'classic', 'xpbd' }
 local WEAK, STRONG, TRUCK = 'asea', 'sultan', 'benson'
+local HELI = 'maverick'
 local RESULTS_FILE = 'rope_results.json'
+local HANG_HEIGHT = 120.0     -- m over the field the chopper hovers (nothing at the airport reaches it)
+local CATCH_HEIGHT = 100.0    -- m over the field the stretched rope is
+local HELI_BELLY = -1.0       -- m: the rope's tie under the chopper, from its middle
 
 -- Each step waits for what it made to be there (on the server, then on the tester's game: a car the server has just
 -- made reaches the tester's game a moment later; one asked for straight away is not there yet), then 200 ms more. The
@@ -48,8 +59,17 @@ local SCENARIOS = {
              settle = 2, seconds = 5, drive = true, freezeBack = true },
     strong = { label = 'A strong AWD car pulling a parked Benson', front = STRONG, back = TRUCK, gap = 4.0, length = 6.0,
                settle = 2, seconds = 7, drive = true },
+    -- Up in the air (kind): an 8 m rope under the chopper, the tester hanging two nodes above its end
+    hover = { kind = 'hang', label = 'A player hanging under a hovering chopper', heli = HELI, length = 8.0, settle = 2,
+              seconds = 6 },
+    flying = { kind = 'hang', label = 'A player hanging under a chopper speeding up to 50 m/s', heli = HELI, length = 8.0,
+               settle = 2, move = { top = 50.0, ramp = 20.0, hold = 4.0 } },
+    -- A 10 m rope between two points 10.4 m apart (4% stretched: straight, a little taut), and across it, 4 m above, a
+    -- 10 m rope from one car's nose to the other's, the cars 13 m apart facing each other
+    catch = { kind = 'catch', label = 'A rope between two falling cars, caught by a rope stretched 100 m up', car = WEAK,
+              span = 10.4, length = 10.0, cross = 10.0, carsApart = 13.0, above = 4.0, settle = 2, seconds = 10 },
 }
-local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'strong' }
+local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'strong', 'hover', 'flying', 'catch' }
 
 -- A glitch, as the checks read one (sane): XPBD's run of a scenario against Classic's
 local MOST_STRETCH = 0.6      -- past its hard stop (35%) a car hitting it fast runs on a little: never this far
@@ -195,6 +215,152 @@ local function both(source, ctx, id)
     return run(source, ctx, id, 'classic'), run(source, ctx, id, 'xpbd')
 end
 
+--- A temporary vehicle of `model` at `at` (x, y, z, heading), on the server and then on the tester's game: its
+--- vehicleId and netId.
+local function vehicleAt(source, ctx, model, at, tag)
+    ctx.serial = (ctx.serial or 0) + 1
+    local vid, err = exports.whip_core:SpawnTempVehicle(model, at, {
+        locked = false, keyInIgnition = true, idleDespawn = false, plate = ('WTR%03d%s'):format(ctx.serial % 1000, tag),
+    })
+    assertOk(vid, err, 'SpawnTempVehicle ' .. model)
+    ctx.temps[#ctx.temps + 1] = vid
+    local net = waitFor(function()
+        local v = exports.whip_core:GetVehicle(vid)
+        local e = v and v.entity
+        if not e or e == 0 then return nil end
+        local n = NetworkGetNetworkIdFromEntity(e)
+        return n and n ~= 0 and n or nil
+    end, 10000)
+    assertTrue(net ~= nil, 'the ' .. model .. ' is in the world')
+    local seen = DK.until_(source, { net = net }, function() return true end, 20000)
+    assertTrue(seen ~= nil, ('the %s reached the tester\'s game'):format(model))
+    return vid, net
+end
+
+--- Where the tester is put down after a run up in the air: aside on the field, facing it.
+local function homeSpot()
+    local at = DK.at(14, 12)
+    at.heading = (DK.FIELD.heading + 90.0) % 360.0
+    return at
+end
+
+--- One hang (hover or flying) in `engine`: the chopper over the field, a rope under it, the tester on it.
+local function runHang(source, ctx, id, engine)
+    local sc = SCENARIOS[id]
+    local ok, why = setRope(source, { path = 'Physics.Solver', value = engine })
+    assertTrue(ok, ('whip_rope set to %s (%s)'):format(engine, tostring(why)))
+    Wait(PAUSE_MS)
+    standAside(source)
+    Wait(PAUSE_MS)
+
+    local at = DK.at(30, 0)
+    at.z = DK.FIELD.z + HANG_HEIGHT
+    local vid, net = vehicleAt(source, ctx, sc.heli, at, 'H')
+    Wait(PAUSE_MS)
+    local ropeId, rwhy = exports.whip_rope:CreateRope({
+        origin = { type = 'vehicle', netId = net, offset = { x = 0.0, y = 0.0, z = HELI_BELLY } },
+        tail = { type = 'free' },
+        length = sc.length, player = source, kind = 'whip_test', take = false,
+    })
+    assertOk(ropeId, rwhy, 'CreateRope')
+    ctx.ropes[#ctx.ropes + 1] = ropeId
+    Wait(PAUSE_MS)
+
+    local total = sc.move and (sc.move.ramp + sc.move.hold) or sc.seconds
+    local m, answered = DK.ask(source, 'ropeHang', {
+        rope = ropeId, heli = net, at = at, engine = engine, settle = sc.settle, seconds = sc.seconds, move = sc.move,
+        home = homeSpot(),
+    }, math.floor((sc.settle + total + 60) * 1000))
+
+    Wait(PAUSE_MS)
+    exports.whip_rope:RemoveRope(ropeId)
+    Wait(PAUSE_MS)
+    exports.whip_core:DespawnVehicle(vid)
+    Wait(AFTER_RUN_MS)
+
+    assertTrue(answered and type(m) == 'table', 'the tester\'s game ran it')
+    assertTrue(not m.error, tostring(m.error))
+    m.scenario, m.label, m.engineAsked = id, sc.label, engine
+    runs[id] = runs[id] or {}
+    runs[id][engine] = m
+    assertEqual(m.engine, engine, 'the rope ran in ' .. engine)
+    return m
+end
+
+--- The catch in `engine`: the stretched rope and the two cars 100 m over the field, the cars let go.
+local function runCatch(source, ctx, id, engine)
+    local sc = SCENARIOS[id]
+    local ok, why = setRope(source, { path = 'Physics.Solver', value = engine })
+    assertTrue(ok, ('whip_rope set to %s (%s)'):format(engine, tostring(why)))
+    Wait(PAUSE_MS)
+    standAside(source)
+    Wait(PAUSE_MS)
+
+    local h = DK.FIELD.heading
+    local r = math.rad(h)
+    local fx, fy = -math.sin(r), math.cos(r)   -- along the field: the stretched rope
+    local rx, ry = fy, -fx                     -- across it: the cars' rope
+    local mid = DK.at(30, 0)
+    local z = DK.FIELD.z + CATCH_HEIGHT
+    local half, side = sc.span / 2, sc.carsApart / 2
+    local p1 = { x = mid.x - fx * half, y = mid.y - fy * half, z = z }
+    local p2 = { x = mid.x + fx * half, y = mid.y + fy * half, z = z }
+    -- Each car on its side of the stretched rope, facing it (heading - 90 faces across to the right)
+    local at1 = { x = mid.x - rx * side, y = mid.y - ry * side, z = z + sc.above, heading = (h - 90.0) % 360.0 }
+    local at2 = { x = mid.x + rx * side, y = mid.y + ry * side, z = z + sc.above, heading = (h + 90.0) % 360.0 }
+    local view = DK.at(30, -22)
+    view.z, view.heading = z + 2.0, (h - 90.0) % 360.0
+
+    local vid1, net1 = vehicleAt(source, ctx, sc.car, at1, 'L')
+    Wait(PAUSE_MS)
+    local vid2, net2 = vehicleAt(source, ctx, sc.car, at2, 'R')
+    Wait(PAUSE_MS)
+    local lower, lwhy = exports.whip_rope:CreateRope({
+        origin = { type = 'fixed', pos = p1 }, tail = { type = 'fixed', pos = p2 },
+        length = sc.length, player = source, kind = 'whip_test', locked = true,
+    })
+    assertOk(lower, lwhy, 'CreateRope (the stretched one)')
+    ctx.ropes[#ctx.ropes + 1] = lower
+    Wait(PAUSE_MS)
+    local upper, uwhy = exports.whip_rope:CreateRope({
+        origin = { type = 'vehicle', netId = net1, edge = 'front' }, tail = { type = 'vehicle', netId = net2, edge = 'front' },
+        length = sc.cross, player = source, kind = 'whip_test', locked = true,
+    })
+    assertOk(upper, uwhy, 'CreateRope (the cars\' one)')
+    ctx.ropes[#ctx.ropes + 1] = upper
+    Wait(PAUSE_MS)
+
+    local m, answered = DK.ask(source, 'ropeCatch', {
+        lower = lower, upper = upper, cars = { net1, net2 }, at = { at1, at2 }, view = view, lowerZ = z,
+        engine = engine, settle = sc.settle, seconds = sc.seconds, home = homeSpot(),
+    }, math.floor((sc.settle + sc.seconds + 60) * 1000))
+
+    Wait(PAUSE_MS)
+    exports.whip_rope:RemoveRope(upper)
+    exports.whip_rope:RemoveRope(lower)
+    Wait(PAUSE_MS)
+    exports.whip_core:DespawnVehicle(vid1)
+    exports.whip_core:DespawnVehicle(vid2)
+    Wait(AFTER_RUN_MS)
+
+    assertTrue(answered and type(m) == 'table', 'the tester\'s game ran it')
+    assertTrue(not m.error, tostring(m.error))
+    m.scenario, m.label, m.engineAsked = id, sc.label, engine
+    runs[id] = runs[id] or {}
+    runs[id][engine] = m
+    assertEqual(m.engine, engine, 'the ropes ran in ' .. engine)
+    assertTrue(m.owned and m.owned.one and m.owned.two,
+        'the tester\'s game owned both cars (whip_rope pulls only what its game moves)')
+    return m
+end
+
+--- Is a whip_rope on/off setting on here? (nil and why when it cannot be read)
+local function ropeOn(source, path)
+    local item, why = ropeSetting(source, path)
+    if not item then return nil, why end
+    return item.value == true or item.value == 'true' or item.value == 1
+end
+
 local function line(m)
     if type(m) ~= 'table' then return 'no run' end
     return ('front %5.2f m  back %5.2f m  stretch max %5.1f%%  pull max %7.0f N mean %6.0f N  node %5.2f m/s (max %5.2f)  spin %4.2f rad/s  at rest %3.0f%%  rope %s us/frame'):format(
@@ -246,12 +412,70 @@ local function say(id)
     end
 end
 
+--- Where a hang's body came apart, or that it never did.
+local function messLine(m)
+    if type(m.messAt) == 'table' then
+        local a = m.messAt
+        return ('came apart at %.1f m/s, %.1f s in: %s (hand %.2f m off the rope, pelvis %.2f m and feet %.2f m from the hand)'):format(
+            a.speed or 0, a.t or 0, tostring(a.why), a.tie or 0, a.pelvis or 0, a.foot or 0)
+    end
+    if type(m.letGoAt) == 'table' then
+        return ('off the rope at %.1f m/s, %.1f s in'):format(m.letGoAt.speed or 0, m.letGoAt.t or 0)
+    end
+    return 'held together'
+end
+
+local function sayHang(id)
+    print(('[whip_test] rope: %s'):format(SCENARIOS[id].label))
+    for _, key in ipairs(ENGINES) do
+        local m = runs[id] and runs[id][key]
+        if m then
+            print(('[whip_test]   %-7s top %4.1f m/s  hand off the rope %4.2f m (mean %4.2f)  hand to pelvis %4.2f m  to feet %4.2f m  body vs chopper %5.1f m/s  ragdoll ended %d, tie broke %d  rope stretch %5.1f%%  node %5.2f m/s  rope %s us/frame'):format(
+                key, m.speedMax or 0, m.tieMax or 0, m.tieMean or 0, m.pelvisMax or 0, m.footMax or 0, m.relMax or 0,
+                m.rearmed or 0, m.retied or 0, (m.stretchMax or 0) * 100, m.nodeSpeedMax or 0,
+                m.costUs and ('%.0f'):format(m.costUs) or '-'))
+            print(('[whip_test]           %s%s'):format(messLine(m), m.ownBody and '' or ' (hanging by the animation: no ragdoll)'))
+            -- The flying one, band by band of the chopper's speed: the worst of the hand, the body, its speed
+            if SCENARIOS[id].move and type(m.bands) == 'table' then
+                local keys = {}
+                for k in pairs(m.bands) do keys[#keys + 1] = tonumber(k) end
+                table.sort(keys)
+                local parts = {}
+                for _, k in ipairs(keys) do
+                    local b = m.bands[tostring(k)] or m.bands[('%.1f'):format(k)]
+                    if b then parts[#parts + 1] = ('%d+: %.2f/%.2f/%.2f m %.0f m/s%s'):format(k, b.tie, b.pelvis, b.foot, b.rel,
+                        (b.mess or 0) > 0 and ' MESS' or '') end
+                end
+                print(('[whip_test]           by speed (hand off rope / to pelvis / to feet, body vs chopper): %s'):format(table.concat(parts, ', ')))
+            end
+        end
+    end
+end
+
+local function sayCatch(id)
+    print(('[whip_test] rope: %s'):format(SCENARIOS[id].label))
+    for _, key in ipairs(ENGINES) do
+        local m = runs[id] and runs[id][key]
+        if m then
+            print(('[whip_test]   %-7s %s: on the rope from %s s%s, falling no more from %s s; cars %.1f / %.1f m under it (lowest %.1f m), %.2f m apart, %.1f m/s at the end; stretch %.0f%% / %.0f%% (stretched / cars\'), pull %.0f N, node %.1f m/s, car spin %.1f rad/s, rope %s us/frame'):format(
+                key, m.caught and 'CAUGHT' or 'FELL', tostring(m.onAt), m.offAt and (', off it at ' .. tostring(m.offAt) .. ' s') or '',
+                tostring(m.stoppedAt), m.below1 or 0, m.below2 or 0, m.lowestBelow or 0, m.apart or 0, m.speedEnd or 0,
+                (m.lowerStretchMax or 0) * 100, (m.upperStretchMax or 0) * 100, m.pullMax or 0, m.nodeSpeedMax or 0,
+                m.spinMax or 0, m.costUs and ('%.0f'):format(m.costUs) or '-'))
+        end
+    end
+end
+
 --- Everything measured, into rope_results.json (with every run's quarter-second story).
 local function save()
     local out = { at = os.date('%Y-%m-%d %H:%M:%S'), order = ORDER, scenarios = {}, runs = runs }
     for id, sc in pairs(SCENARIOS) do
-        out.scenarios[id] = { label = sc.label, front = sc.front, back = sc.back, gap = sc.gap, length = sc.length,
-                              seconds = sc.seconds, drive = sc.drive == true, snag = sc.freezeBack == true }
+        if sc.kind then
+            out.scenarios[id] = sc
+        else
+            out.scenarios[id] = { label = sc.label, front = sc.front, back = sc.back, gap = sc.gap, length = sc.length,
+                                  seconds = sc.seconds, drive = sc.drive == true, snag = sc.freezeBack == true }
+        end
     end
     local ok, text = pcall(json.encode, out, { indent = true })
     if not ok then text = json.encode(out) end
@@ -410,20 +634,77 @@ RegisterTestModule({
             end,
         },
         {
+            name = 'A player hanging under a hovering chopper: in both engines the ragdoll holds on, and together',
+            fn = function(source, ctx)
+                local c = runHang(source, ctx, 'hover', 'classic')
+                local x = runHang(source, ctx, 'hover', 'xpbd')
+                sayHang('hover')
+                for _, m in ipairs({ c, x }) do
+                    assertTrue(m.tied or not m.ownBody, m.engine .. ': the ragdoll was tied to the rope')
+                    assertTrue(not m.messAt and not m.letGoAt, ('%s: the body %s'):format(m.engine, messLine(m)))
+                    assertTrue(m.tieMax < 0.5, ('%s: the hand stays on the rope (%.2f m from its node at most)'):format(m.engine, m.tieMax))
+                end
+                assertTrue(x.nodeSpeedMax <= c.nodeSpeedMax * NODE_SHARE + NODE_MORE,
+                    ('XPBD\'s rope no wilder than Classic\'s: its fastest node %.1f m/s, Classic %.1f m/s'):format(x.nodeSpeedMax, c.nodeSpeedMax))
+            end,
+        },
+        {
+            name = 'A player hanging under a chopper speeding up to 50 m/s: the ragdoll holds together in both engines',
+            fn = function(source, ctx)
+                local c = runHang(source, ctx, 'flying', 'classic')
+                local x = runHang(source, ctx, 'flying', 'xpbd')
+                sayHang('flying')
+                -- (Known in game, 3 Dec: too fast and the ragdoll turns into a mess. Each line says the speed it starts at.)
+                for _, m in ipairs({ c, x }) do
+                    assertTrue(m.speedMax >= SCENARIOS.flying.move.top * 0.9,
+                        ('%s: the chopper reached %.0f m/s (of %.0f)'):format(m.engine, m.speedMax, SCENARIOS.flying.move.top))
+                    assertTrue(not m.messAt and not m.letGoAt, ('%s: the body %s'):format(m.engine, messLine(m)))
+                end
+            end,
+        },
+        {
+            name = 'A rope between two falling cars, caught by a rope stretched 100 m up: both engines catch it, the cars hang level',
+            fn = function(source, ctx)
+                local on, why = ropeOn(source, 'RopeContact.Enabled')
+                if on == nil then skip('whip_rope\'s Other ropes setting cannot be read: ' .. tostring(why)) end
+                if not on then skip('Other ropes is off in whip_rope\'s settings: ropes pass through each other') end
+                local carry = ropeOn(source, 'RopeContact.Carry')
+                if not carry then
+                    skip('Ropes take each other\'s weight is off in whip_rope\'s settings: no rope catches another in either engine')
+                end
+                local c = runCatch(source, ctx, 'catch', 'classic')
+                local x = runCatch(source, ctx, 'catch', 'xpbd')
+                sayCatch('catch')
+                for _, m in ipairs({ c, x }) do
+                    assertTrue(m.caught, ('%s: the stretched rope catches the falling one and holds both cars (%.1f / %.1f m under it at the end%s)'):format(
+                        m.engine, m.below1 or 0, m.below2 or 0, m.offAt and (', off it at ' .. tostring(m.offAt) .. ' s') or ''))
+                    if m.caught then
+                        assertTrue(m.apart < 2.0, ('%s: the two cars, as heavy as each other, hang level (%.2f m apart)'):format(m.engine, m.apart))
+                    end
+                end
+                assertTrue(x.nodeSpeedMax <= c.nodeSpeedMax * NODE_SHARE + NODE_MORE,
+                    ('XPBD\'s ropes no wilder than Classic\'s: the fastest node %.1f m/s, Classic %.1f m/s'):format(x.nodeSpeedMax, c.nodeSpeedMax))
+                assertTrue(x.upperStretchMax <= math.max(c.upperStretchMax * 1.25, MOST_STRETCH),
+                    ('the cars\' rope stretched no further than Classic\'s: %.0f%%, Classic %.0f%%'):format(x.upperStretchMax * 100,
+                        c.upperStretchMax * 100))
+            end,
+        },
+        {
             name = 'What each engine costs (whip_rope\'s whole frame, every run with a rope): XPBD no more than 1.5 x Classic',
             fn = function()
+                -- The mean over the cars on the ground (as every run before the ones up in the air), each air one on its own
                 local sum, count = { classic = 0.0, xpbd = 0.0 }, { classic = 0, xpbd = 0 }
                 for _, id in ipairs(ORDER) do
                     for _, e in ipairs(ENGINES) do
                         local m = runs[id] and runs[id][e]
-                        if m and type(m.costUs) == 'number' then
+                        if m and type(m.costUs) == 'number' and not SCENARIOS[id].kind then
                             sum[e], count[e] = sum[e] + m.costUs, count[e] + 1
                         end
                     end
                 end
                 if count.classic == 0 or count.xpbd == 0 then skip('no run was timed (whip_core\'s /whipcost sections)') end
                 local c, x = sum.classic / count.classic, sum.xpbd / count.xpbd
-                print(('[whip_test] rope: whip_rope a frame, the mean of every run: classic %.0f us, xpbd %.0f us (%.2f x)'):format(c, x, x / math.max(c, 1)))
+                print(('[whip_test] rope: whip_rope a frame, the mean of the runs on the ground: classic %.0f us, xpbd %.0f us (%.2f x)'):format(c, x, x / math.max(c, 1)))
                 for _, id in ipairs(ORDER) do
                     local cm, xm = runs[id] and runs[id].classic, runs[id] and runs[id].xpbd
                     if cm and xm then

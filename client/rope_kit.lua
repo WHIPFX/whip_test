@@ -5,7 +5,9 @@
 -- What the rope module asks the tester's game: where two cars stand nose to tail with a gap between them, and a run —
 -- the tester at the wheel of the front one with the throttle held (or nobody in either), the back one frozen where it
 -- is (a snag) when asked — read every frame from whip_rope's own state (its GetRopeState export) and timed by
--- whip_core's /whipcost sections in whip_rope. Every answer is plain data.
+-- whip_core's /whipcost sections in whip_rope. And up in the air: the tester hanging off a rope under a chopper that
+-- hovers or flies (ropeHang: how the ragdoll holds together), and a rope between two cars dropped across a rope
+-- stretched between two points (ropeCatch). Every answer is plain data.
 
 local ASK = DirectorKitAsk
 
@@ -291,4 +293,407 @@ ASK.ropeRun = function(a)
     if a.freezeBack then FreezeEntityPosition(back, false) end
     if a.freezeFront then FreezeEntityPosition(front, false) end
     return out
+end
+
+-- ============================================
+-- Up in the air: a player hanging under a chopper, and a rope caught by another
+-- ============================================
+
+local R_HAND, PELVIS, L_FOOT, R_FOOT = 57005, 11816, 14201, 52301
+-- A body that has come apart, as a hang reads one: the hand this far from its node on the rope (torn off it), or the
+-- pelvis or a foot this far from the hand (hanging by one hand a person reaches about 1.3 m from hand to pelvis and
+-- 2.3 m to a foot: past these the ragdoll is stretched), for MESS_FRAMES frames in a row
+local TORN_TIE, TORN_PELVIS, TORN_FOOT, MESS_FRAMES = 1.0, 1.6, 2.8, 3
+local SPEED_BAND = 5.0   -- m/s: a flying hang's numbers kept for each band of the chopper's speed
+
+local function r2(v) return math.floor(v * 100 + 0.5) / 100 end
+
+--- This game's to move (whip_rope pulls only what its game owns, and only the owner moves it where it is asked).
+local function own(e)
+    local deadline = GetGameTimer() + 6000
+    while NetworkGetEntityOwner(e) ~= PlayerId() and GetGameTimer() < deadline do
+        NetworkRequestControlOfEntity(e)
+        Wait(50)
+    end
+    return NetworkGetEntityOwner(e) == PlayerId()
+end
+
+--- A vehicle held still where it was asked: frozen at `at` (x, y, z, heading).
+local function holdAt(e, at)
+    FreezeEntityPosition(e, true)
+    SetEntityCoordsNoOffset(e, at.x + 0.0, at.y + 0.0, at.z + 0.0, false, false, false)
+    SetEntityHeading(e, (tonumber(at.heading) or 0.0) + 0.0)
+    SetEntityVelocity(e, 0.0, 0.0, 0.0)
+end
+
+--- The tester held in the air at `at` (frozen), facing along its heading.
+local function holdTester(at)
+    local ped = PlayerPedId()
+    FreezeEntityPosition(ped, true)
+    SetEntityCoordsNoOffset(ped, at.x + 0.0, at.y + 0.0, at.z + 0.0, false, false, false)
+    SetEntityHeading(ped, (tonumber(at.heading) or 0.0) + 0.0)
+end
+
+--- The tester back on the ground at `at`, on their feet, whatever happened up there.
+local function putDown(at)
+    local ped = PlayerPedId()
+    ClearPedTasksImmediately(ped)
+    FreezeEntityPosition(ped, true)
+    local x, y, z = at.x + 0.0, at.y + 0.0, at.z + 0.0
+    RequestCollisionAtCoord(x, y, z)
+    SetEntityCoordsNoOffset(ped, x, y, z + 1.0, false, false, false)
+    SetEntityHeading(ped, (tonumber(at.heading) or 0.0) + 0.0)
+    Wait(PAUSE_MS)
+    local found, gz = GetGroundZFor_3dCoord(x, y, z + 50.0, false)
+    if found then SetEntityCoordsNoOffset(ped, x, y, gz + 1.0, false, false, false) end
+    Wait(PAUSE_MS)
+    FreezeEntityPosition(ped, false)
+end
+
+--- whip_rope's /whipcost sections from now (lib/cost.lua answers the stop with its totals, at once).
+local function costFrom(seconds)
+    local box = {}
+    box.handler = AddEventHandler('whip_core:cost:reported', function(r)
+        if type(r) == 'table' and r.resource == 'whip_rope' then box.report = r end
+    end)
+    TriggerEvent('whip_core:cost:started', { seconds = math.ceil(seconds) + 15 })
+    return box
+end
+
+--- ...to now: whip_rope's whole frame (microseconds a game frame) and each section, or false.
+local function costTo(box, frames)
+    TriggerEvent('whip_core:cost:stopped', {})
+    RemoveEventHandler(box.handler)
+    local report = box.report
+    if not (report and type(report.ms) == 'table') then return false, nil end
+    local sections = {}
+    for name, ms in pairs(report.ms) do
+        sections[name] = math.floor(ms * 1000.0 / math.max(1, frames) * 10 + 0.5) / 10
+    end
+    return sections['rope: frame, everything'] or 0.0, sections
+end
+
+local function bone(ped, id) return GetPedBoneCoords(ped, id, 0.0, 0.0, 0.0) end
+
+--- How far `p` is from the way from `a` to `b`. (The hand is where the game's last physics step put it, the node where
+--- whip_rope has it this frame, maybe a frame on: at 50 m/s and 60 fps that alone is 0.8 m. Measured against the node's
+--- way over the last frame, a frame either way is no tear.)
+local function offWay(p, a, b)
+    local ab = b - a
+    local len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z
+    if len2 < 1e-8 then return #(p - a) end
+    local ap = p - a
+    local k = math.max(0.0, math.min(1.0, (ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / len2))
+    return #(p - (a + ab * k))
+end
+
+--- The hang, read every frame while the chopper hovers or flies (ASK.ropeHang).
+local function measureHang(a, heli, ped)
+    local mv = a.move
+    local total = mv and ((tonumber(mv.ramp) or 20.0) + (tonumber(mv.hold) or 4.0)) or (tonumber(a.seconds) or 6.0)
+    local top = mv and (tonumber(mv.top) or 50.0) or 0.0
+    local ramp = mv and math.max(0.1, tonumber(mv.ramp) or 20.0) or 1.0
+    local heading = (tonumber(a.at.heading) or 0.0) + 0.0
+    local r = math.rad(heading)
+    local fx, fy = -math.sin(r), math.cos(r)
+    local first = exports.whip_rope:GetHangState() or {}
+    local rearmed0, retied0 = first.rearmed or 0, first.retied or 0
+    if mv then
+        -- Flown as a pilot holds a course: no gravity, its speed set every frame (the rope's pull on it undone)
+        FreezeEntityPosition(heli, false)
+        if SetVehicleGravity then SetVehicleGravity(heli, false) end
+        if SetEntityHasGravity then SetEntityHasGravity(heli, false) end
+    end
+
+    local cost = costFrom(total)
+    local m = {
+        frames = 0, time = 0.0, hanging = 0, tieSum = 0.0, tieMax = 0.0, pelvisMax = 0.0, footMax = 0.0, relMax = 0.0,
+        messFrames = 0, messRun = 0, messAt = false, speedMax = 0.0,
+        stretchMax = -1.0, nodeSpeedSum = 0.0, nodeSpeedMax = 0.0, letGoAt = false,
+    }
+    local bands, series = {}, {}
+    local offFrames = 0
+    local lastNode = nil   -- the hang's node last frame
+    local t0 = GetGameTimer()
+    local nextSample = 0.0
+    while true do
+        local t = (GetGameTimer() - t0) / 1000.0
+        if t >= total then break end
+        if mv then
+            local want = top * math.min(1.0, t / ramp)
+            SetEntityVelocity(heli, fx * want, fy * want, 0.0)
+            SetEntityRotation(heli, 0.0, 0.0, heading, 2, true)
+        end
+        m.frames, m.time = m.frames + 1, m.time + GetFrameTime()
+        local hv = GetEntityVelocity(heli)
+        local speed = #hv
+        if speed > m.speedMax then m.speedMax = speed end
+        local h = exports.whip_rope:GetHangState()
+        local tie, pelvis, foot, rel = nil, nil, nil, nil   -- (none while off the rope)
+        if type(h) == 'table' and h.hanging then
+            offFrames = 0
+            m.hanging = m.hanging + 1
+            local body = h.body
+            if not (body and body ~= 0 and yes(DoesEntityExist(body))) then body = ped end
+            local hand = bone(body, R_HAND)
+            local np = h.nodePos and vector3(h.nodePos.x, h.nodePos.y, h.nodePos.z) or hand
+            tie = offWay(hand, lastNode or np, np)
+            lastNode = np
+            pelvis = #(bone(body, PELVIS) - hand)
+            foot = math.max(#(bone(body, L_FOOT) - hand), #(bone(body, R_FOOT) - hand))
+            rel = #(GetEntityVelocity(body) - hv)
+            m.tieSum = m.tieSum + tie
+            if tie > m.tieMax then m.tieMax = tie end
+            if pelvis > m.pelvisMax then m.pelvisMax = pelvis end
+            if foot > m.footMax then m.footMax = foot end
+            if rel > m.relMax then m.relMax = rel end
+            local why = (tie > TORN_TIE and 'the hand off the rope') or (pelvis > TORN_PELVIS and 'the body stretched (hand to pelvis)')
+                or (foot > TORN_FOOT and 'the body stretched (hand to feet)') or nil
+            if why then
+                m.messFrames, m.messRun = m.messFrames + 1, m.messRun + 1
+                if m.messRun >= MESS_FRAMES and not m.messAt then
+                    m.messAt = { t = r2(t), speed = r2(speed), why = why, tie = r2(tie), pelvis = r2(pelvis), foot = r2(foot), rel = r2(rel) }
+                end
+            else
+                m.messRun = 0
+            end
+            -- By the chopper's speed (each band of SPEED_BAND m/s): the worst of each
+            local key = tostring(math.floor(speed / SPEED_BAND) * SPEED_BAND)
+            local b = bands[key]
+            if not b then b = { frames = 0, tie = 0.0, pelvis = 0.0, foot = 0.0, rel = 0.0, mess = 0 } bands[key] = b end
+            b.frames = b.frames + 1
+            if tie > b.tie then b.tie = r2(tie) end
+            if pelvis > b.pelvis then b.pelvis = r2(pelvis) end
+            if foot > b.foot then b.foot = r2(foot) end
+            if rel > b.rel then b.rel = r2(rel) end
+            if why then b.mess = b.mess + 1 end
+        else
+            -- Off the rope (the game let them go): the run ends a moment later
+            offFrames = offFrames + 1
+            if offFrames >= 30 then m.letGoAt = { t = r2(t), speed = r2(speed) } break end
+        end
+        local s = ropeState(a.rope)
+        if s then
+            if s.stretch > m.stretchMax then m.stretchMax = s.stretch end
+            m.nodeSpeedSum = m.nodeSpeedSum + s.nodeSpeed
+            if s.nodeSpeed > m.nodeSpeedMax then m.nodeSpeedMax = s.nodeSpeed end
+        end
+        if t >= nextSample then
+            nextSample = nextSample + SAMPLE_S
+            series[#series + 1] = {
+                t = r2(t), v = r2(speed), tie = tie and r2(tie) or false, pelvis = pelvis and r2(pelvis) or false,
+                foot = foot and r2(foot) or false, rel = rel and r2(rel) or false,
+                st = s and math.floor(s.stretch * 1000 + 0.5) / 1000 or false, ns = s and r2(s.nodeSpeed) or false,
+            }
+        end
+        Wait(0)
+    end
+    local costUs, sections = costTo(cost, m.frames)
+
+    local last = exports.whip_rope:GetHangState() or {}
+    local s = ropeState(a.rope)
+    local n = math.max(1, m.frames)
+    return {
+        engine = s and s.engine or false,
+        frames = m.frames, seconds = m.time, fps = m.time > 0 and m.frames / m.time or 0.0,
+        ownBody = first.ownBody == true, tied = first.tied == true,
+        speedMax = m.speedMax,
+        hangingShare = m.hanging / n,
+        tieMean = m.tieSum / math.max(1, m.hanging), tieMax = m.tieMax,
+        pelvisMax = m.pelvisMax, footMax = m.footMax, relMax = m.relMax,
+        messAt = m.messAt, messShare = m.messFrames / n, letGoAt = m.letGoAt,
+        rearmed = math.max(0, (last.rearmed or rearmed0) - rearmed0),
+        retied = math.max(0, (last.retied or retied0) - retied0),
+        stretchMax = m.stretchMax,
+        nodeSpeedMean = m.nodeSpeedSum / n, nodeSpeedMax = m.nodeSpeedMax,
+        costUs = costUs, sections = sections,
+        bands = bands, series = series,
+    }
+end
+
+--- A player hanging under a chopper (server/tests/92_rope.lua). a = { rope, heli (netId), at (where it hovers: x, y,
+--- z, heading), engine, settle (s for the rope to hang straight), seconds (hovering), move = { top (m/s), ramp (s to
+--- reach it), hold (s at it) } (flying ahead along its heading), home (where the tester is put down after) }. Hangs the
+--- tester off the rope as its Hang prompt does (whip_rope's HangOnRope), a few nodes above its end.
+ASK.ropeHang = function(a)
+    local ped = PlayerPedId()
+    local at = a.at
+    -- The tester beside where it hovers, held there while it is set up
+    holdTester({ x = at.x + 6.0, y = at.y, z = at.z - 4.0, heading = at.heading })
+    local heli = waitFor(function() local e = entityOfNet(a.heli) return e ~= 0 and yes(DoesEntityExist(e)) and e or nil end, 15000)
+    if not heli then putDown(a.home) return { error = 'the chopper never reached this game' } end
+    local owned = own(heli)
+    holdAt(heli, at)
+    SetVehicleEngineOn(heli, true, true, false)
+    if SetHeliBladesFullSpeed then SetHeliBladesFullSpeed(heli) end
+
+    local s = waitFor(function()
+        local st = ropeState(a.rope)
+        return st and st.engine == a.engine and st or nil
+    end, 15000)
+    if not s then putDown(a.home) return { error = 'whip_rope never built the rope on this game in ' .. tostring(a.engine) } end
+    -- It hangs straight down under the chopper
+    Wait(math.floor((tonumber(a.settle) or 2.0) * 1000))
+
+    local node = math.max(2, s.nodes - 2)
+    local np = exports.whip_rope:GetRopeNode(a.rope, node)
+    if type(np) ~= 'table' then putDown(a.home) return { error = 'no node ' .. node .. ' on the rope here' } end
+    -- The tester at that node (the server checks they are near the rope), then on it
+    SetEntityCoordsNoOffset(ped, np.x, np.y, np.z - 0.3, false, false, false)
+    Wait(400)
+    FreezeEntityPosition(ped, false)
+    local ok, why = exports.whip_rope:HangOnRope(a.rope, node)
+    if not ok then putDown(a.home) return { error = 'whip_rope would not hang the tester: ' .. tostring(why) } end
+    local hs = waitFor(function()
+        local h = exports.whip_rope:GetHangState()
+        return type(h) == 'table' and h.hanging and (h.tied or not h.ownBody) and h or nil
+    end, 8000)
+    if not hs then
+        pcall(function() exports.whip_rope:LetGoOfRope() end)
+        putDown(a.home)
+        return { error = 'the tester never hung on the rope (the server refused, or the ragdoll was never tied)' }
+    end
+    Wait(PAUSE_MS)
+
+    local done, m = pcall(measureHang, a, heli, ped)
+    -- Whatever happened: the chopper stopped where it is, the tester off the rope and on the ground
+    if yes(DoesEntityExist(heli)) then
+        SetEntityVelocity(heli, 0.0, 0.0, 0.0)
+        FreezeEntityPosition(heli, true)
+    end
+    pcall(function() exports.whip_rope:LetGoOfRope() end)
+    Wait(0)
+    putDown(a.home)
+    if not done then return { error = 'the run failed: ' .. tostring(m) } end
+    m.owned = owned
+    m.node = node
+    return m
+end
+
+--- The catch, read every frame from the let-go (ASK.ropeCatch).
+local function measureCatch(a, cars)
+    local seconds = tonumber(a.seconds) or 10.0
+    local lowerZ = tonumber(a.lowerZ) or 0.0
+    local cost = costFrom(seconds)
+    for i = 1, 2 do FreezeEntityPosition(cars[i], false) end
+    local m = {
+        frames = 0, time = 0.0, lowest = math.huge, onFrames = 0, wasOn = false, onAt = false, offAt = false,
+        stoppedAt = false, lowerStretchMax = -1.0, upperStretchMax = -1.0, pullMax = 0.0, nodeSpeedMax = 0.0,
+        nodeSpeedSum = 0.0, spinMax = 0.0,
+    }
+    local series = {}
+    local t0 = GetGameTimer()
+    local nextSample = 0.0
+    local on = false
+    while true do
+        local t = (GetGameTimer() - t0) / 1000.0
+        if t >= seconds then break end
+        m.frames, m.time = m.frames + 1, m.time + GetFrameTime()
+        local p1, p2 = GetEntityCoords(cars[1]), GetEntityCoords(cars[2])
+        local v1, v2 = GetEntityVelocity(cars[1]), GetEntityVelocity(cars[2])
+        if p1.z < m.lowest then m.lowest = p1.z end
+        if p2.z < m.lowest then m.lowest = p2.z end
+        for i = 1, 2 do
+            local w = GetEntityRotationVelocity(cars[i])
+            local spin = #w
+            if spin > m.spinMax then m.spinMax = spin end
+        end
+        local l, u = ropeState(a.lower), ropeState(a.upper)
+        on = u and u.onOtherRope == true or false
+        if on then
+            m.onFrames = m.onFrames + 1
+            if not m.wasOn then m.onAt = r2(t) end
+            m.wasOn = true
+        elseif m.wasOn and not m.offAt then
+            m.offAt = r2(t)
+        end
+        -- Caught: on the other rope, and neither car falling any more
+        if m.wasOn and not m.stoppedAt and v1.z > -1.0 and v2.z > -1.0 then m.stoppedAt = r2(t) end
+        if l then
+            if l.stretch > m.lowerStretchMax then m.lowerStretchMax = l.stretch end
+            if l.nodeSpeedMax > m.nodeSpeedMax then m.nodeSpeedMax = l.nodeSpeedMax end
+        end
+        if u then
+            if u.stretch > m.upperStretchMax then m.upperStretchMax = u.stretch end
+            if u.nodeSpeedMax > m.nodeSpeedMax then m.nodeSpeedMax = u.nodeSpeedMax end
+            m.nodeSpeedSum = m.nodeSpeedSum + u.nodeSpeed
+            local pull = math.max(u.originPull or 0.0, u.tailPull or 0.0)
+            if pull > m.pullMax then m.pullMax = pull end
+        end
+        if t >= nextSample then
+            nextSample = nextSample + SAMPLE_S
+            series[#series + 1] = {
+                t = r2(t), z1 = r2(p1.z - lowerZ), z2 = r2(p2.z - lowerZ), vz1 = r2(v1.z), vz2 = r2(v2.z), on = on,
+                lst = l and math.floor(l.stretch * 1000 + 0.5) / 1000 or false,
+                ust = u and math.floor(u.stretch * 1000 + 0.5) / 1000 or false,
+                pull = u and math.floor(math.max(u.originPull or 0.0, u.tailPull or 0.0) + 0.5) or false,
+            }
+        end
+        Wait(0)
+    end
+    local costUs, sections = costTo(cost, m.frames)
+
+    local p1, p2 = GetEntityCoords(cars[1]), GetEntityCoords(cars[2])
+    local v1, v2 = GetEntityVelocity(cars[1]), GetEntityVelocity(cars[2])
+    local l, u = ropeState(a.lower), ropeState(a.upper)
+    local n = math.max(1, m.frames)
+    return {
+        engine = u and u.engine or (l and l.engine) or false,
+        frames = m.frames, seconds = m.time, fps = m.time > 0 and m.frames / m.time or 0.0,
+        -- Heights below the stretched rope (m): each car's at the end, and the lowest either reached
+        below1 = lowerZ - p1.z, below2 = lowerZ - p2.z, lowestBelow = lowerZ - m.lowest,
+        apart = math.abs(p1.z - p2.z),
+        speedEnd = math.max(#v1, #v2),
+        onShare = m.onFrames / n, onAt = m.onAt, offAt = m.offAt, onEnd = on, stoppedAt = m.stoppedAt,
+        caught = m.wasOn and on and (lowerZ - math.min(p1.z, p2.z)) < 25.0,
+        lowerStretchMax = m.lowerStretchMax, upperStretchMax = m.upperStretchMax,
+        lowerStretchEnd = l and l.stretch or false, upperStretchEnd = u and u.stretch or false,
+        pullMax = m.pullMax, nodeSpeedMax = m.nodeSpeedMax, nodeSpeedMean = m.nodeSpeedSum / n, spinMax = m.spinMax,
+        costUs = costUs, sections = sections,
+        series = series,
+    }
+end
+
+--- A rope between two cars held up in the air, dropped across a rope stretched between two points
+--- (server/tests/92_rope.lua). a = { lower, upper (rope ids), cars = { netId, netId }, at = { where each car is
+--- held: x, y, z, heading }, view (where the tester watches from, held there), lowerZ (the stretched rope's height),
+--- engine, settle, seconds, home }. Once both ropes are here in the engine asked for, the upper one tied to both cars,
+--- and the stretched one settled straight: the cars let go.
+ASK.ropeCatch = function(a)
+    holdTester(a.view)
+    local cars = {}
+    for i = 1, 2 do
+        local e = waitFor(function() local x = entityOfNet(a.cars[i]) return x ~= 0 and yes(DoesEntityExist(x)) and x or nil end, 15000)
+        if not e then putDown(a.home) return { error = ('car %d never reached this game'):format(i) } end
+        cars[i] = e
+    end
+    local owned = { one = own(cars[1]), two = own(cars[2]) }
+    for i = 1, 2 do holdAt(cars[i], a.at[i]) end
+
+    local ready = waitFor(function()
+        local l, u = ropeState(a.lower), ropeState(a.upper)
+        if not (l and u and l.engine == a.engine and u.engine == a.engine) then return nil end
+        local o = exports.whip_rope:GetRopeEndEntity(a.upper, 'origin')
+        local t = exports.whip_rope:GetRopeEndEntity(a.upper, 'tail')
+        return (o == cars[1] and t == cars[2]) or nil
+    end, 15000)
+    if not ready then
+        putDown(a.home)
+        return { error = 'the ropes were never both here in ' .. tostring(a.engine) .. ', the upper one tied to both cars' }
+    end
+    -- The stretched rope settles straight, the other hangs between its cars
+    Wait(math.floor((tonumber(a.settle) or 2.0) * 1000))
+
+    local done, m = pcall(measureCatch, a, cars)
+    -- Whatever happened: the cars held where they are (nothing falls onto the field), the tester down
+    for i = 1, 2 do
+        if yes(DoesEntityExist(cars[i])) then
+            SetEntityVelocity(cars[i], 0.0, 0.0, 0.0)
+            FreezeEntityPosition(cars[i], true)
+        end
+    end
+    putDown(a.home)
+    if not done then return { error = 'the run failed: ' .. tostring(m) } end
+    m.owned = owned
+    return m
 end

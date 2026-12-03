@@ -11,7 +11,7 @@ local ASK = DirectorKitAsk
 
 local THROTTLE = 71     -- INPUT_VEH_ACCELERATE
 local SAMPLE_S = 0.25   -- a line of the run's story every quarter second
-local PAUSE_MS = 1000   -- a moment for what was just made or done to settle before the next thing
+local PAUSE_MS = 200    -- a moment for what was just made or done to settle before the next thing
 
 --- A yes or no read, as true or false: some natives answer 1 and 0. nil stays nil.
 local function yes(v)
@@ -72,7 +72,7 @@ end
 --- One run (see the top). a = { rope, front, back (netIds), engine, drive, throttle, freezeBack, freezeFront, settle,
 --- seconds }. No rope (a baseline): the cars alone.
 ASK.ropeRun = function(a)
-    -- Never in a hurry: each thing waited for until this game has it, then a moment more for it to settle. A server's
+    -- Each thing waited for until this game has it (ending as soon as it has), then PAUSE_MS more. A server's
     -- new car reaches this game a moment after the server has it.
     local front = waitFor(function() local e = entityOfNet(a.front) return e ~= 0 and yes(DoesEntityExist(e)) and e or nil end, 15000)
     local back = waitFor(function() local e = entityOfNet(a.back) return e ~= 0 and yes(DoesEntityExist(e)) and e or nil end, 15000)

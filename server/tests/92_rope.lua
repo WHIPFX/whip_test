@@ -20,12 +20,12 @@ local ENGINES = { 'classic', 'xpbd' }
 local WEAK, STRONG, TRUCK = 'asea', 'sultan', 'benson'
 local RESULTS_FILE = 'rope_results.json'
 
--- Never in a hurry: each step waits for what it made to be there (on the server, then on the tester's game), and then
--- a moment more. A car the server has just made reaches the tester's game a moment later; one asked for straight
--- away is not there yet.
-local PAUSE_MS = 1500         -- after a step, before the next
-local SETTLE_CARS_MS = 2500   -- new cars on the tester's game: onto their wheels before the rope is tied
-local AFTER_RUN_MS = 3000     -- the rope and cars taken away: gone everywhere before the next run
+-- Each step waits for what it made to be there (on the server, then on the tester's game: a car the server has just
+-- made reaches the tester's game a moment later; one asked for straight away is not there yet), then 200 ms more. The
+-- waits end as soon as the thing is there, so a run is never slower than the game.
+local PAUSE_MS = 200          -- after a step, before the next
+local SETTLE_CARS_MS = 200    -- new cars on the tester's game: onto their wheels before the rope is tied
+local AFTER_RUN_MS = 200      -- the rope and cars taken away: gone everywhere before the next run
 
 --- The scenarios, in the order run. gap: from the front car's tail to the back car's nose (m); length: the rope's.
 local SCENARIOS = {

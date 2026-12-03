@@ -376,8 +376,27 @@ local function runCatch(source, ctx, id, engine)
     return m
 end
 
---- The hanging car in `engine`: a rope from a point 100 m over the field to a car held under it, the car let go.
-local function runHangCar(source, ctx, id, engine)
+--- `fn` with whip_rope's setting `path` at `value`, put back after as it was (its saved value, or none).
+local function withRopeSetting(source, path, value, fn)
+    local item = ropeSetting(source, path)
+    assertTrue(item ~= nil, 'whip_rope has the setting ' .. path .. ' (this branch\'s)')
+    local ok, why = setRope(source, { path = path, value = value })
+    assertTrue(ok, ('whip_rope\'s %s set to %s (%s)'):format(path, tostring(value), tostring(why)))
+    Wait(PAUSE_MS)
+    local done, res = pcall(fn)
+    if item.saved == item.default then
+        setRope(source, { path = path, reset = true })
+    else
+        setRope(source, { path = path, value = item.saved })
+    end
+    Wait(PAUSE_MS)
+    if not done then error(res, 0) end
+    return res
+end
+
+--- The hanging car in `engine`: a rope from a point 100 m over the field to a car held under it, the car let go. Kept
+--- as runs[id][key or engine].
+local function runHangCar(source, ctx, id, engine, key)
     local sc = SCENARIOS[id]
     local ok, why = setRope(source, { path = 'Physics.Solver', value = engine })
     assertTrue(ok, ('whip_rope set to %s (%s)'):format(engine, tostring(why)))
@@ -426,7 +445,7 @@ local function runHangCar(source, ctx, id, engine)
     assertTrue(not m.error, tostring(m.error))
     m.scenario, m.label, m.engineAsked = id, sc.label, engine
     runs[id] = runs[id] or {}
-    runs[id][engine] = m
+    runs[id][key or engine] = m
     assertEqual(m.engine, engine, 'the rope ran in ' .. engine)
     return m
 end
@@ -556,10 +575,10 @@ end
 
 local function sayHangCar(id)
     print(('[whip_test] rope: %s'):format(SCENARIOS[id].label))
-    for _, key in ipairs(ENGINES) do
+    for _, key in ipairs({ 'classic', 'xpbd', 'xpbd every frame' }) do
         local m = runs[id] and runs[id][key]
         if m then
-            print(('[whip_test]   %-7s hangs %.2f m under the tie (lowest %.2f), %.2f m/s at the end; weighs %s N, the rope says it pulls %s N hanging still (stretch %s): the car feels %s of it; rope %s us/frame'):format(
+            print(('[whip_test]   %-16s hangs %.2f m under the tie (lowest %.2f), %.2f m/s at the end; weighs %s N, the rope says it pulls %s N hanging still (stretch %s): the car feels %s of it; rope %s us/frame'):format(
                 key, m.depth or 0, m.lowestDepth or 0, m.speedEnd or 0, m.weight and ('%.0f'):format(m.weight) or '?',
                 m.pullRest and ('%.0f'):format(m.pullRest) or '?', m.stretchRest and ('%.0f%%'):format(m.stretchRest * 100) or '?',
                 m.share and ('%.0f%%'):format(m.share * 100) or '?', m.costUs and ('%.0f'):format(m.costUs) or '-'))
@@ -790,7 +809,7 @@ RegisterTestModule({
                 local c = runHang(source, ctx, 'hover', 'classic')
                 local x = runHang(source, ctx, 'hover', 'xpbd')
                 sayHang('hover')
-                for _, m in ipairs({ c, x }) do
+                for _, m in ipairs({ x, c }) do
                     assertTrue(m.tied or not m.ownBody, m.engine .. ': the ragdoll was tied to the rope')
                     assertTrue(not m.messAt and not m.letGoAt, ('%s: the body %s'):format(m.engine, messLine(m)))
                     assertTrue(m.tieMax < 0.5, ('%s: the hand stays on the rope (%.2f m from its node at most)'):format(m.engine, m.tieMax))
@@ -806,7 +825,7 @@ RegisterTestModule({
                 local x = runHang(source, ctx, 'flying', 'xpbd')
                 sayHang('flying')
                 -- (Known in game, 3 Dec: too fast and the ragdoll turns into a mess. Each line says the speed it starts at.)
-                for _, m in ipairs({ c, x }) do
+                for _, m in ipairs({ x, c }) do
                     assertTrue(m.speedMax >= SCENARIOS.flying.move.top * 0.9,
                         ('%s: the chopper reached %.0f m/s (of %.0f)'):format(m.engine, m.speedMax, SCENARIOS.flying.move.top))
                     assertTrue(not m.messAt and not m.letGoAt, ('%s: the body %s'):format(m.engine, messLine(m)))
@@ -818,9 +837,14 @@ RegisterTestModule({
             fn = function(source, ctx)
                 local c = runHangCar(source, ctx, 'hangcar', 'classic')
                 local x = runHangCar(source, ctx, 'hangcar', 'xpbd')
+                -- XPBD again with the pull handed every frame (Xpbd.PushHz 0): what a car feels pushed every frame
+                withRopeSetting(source, 'Xpbd.PushHz', 0, function()
+                    return runHangCar(source, ctx, 'hangcar', 'xpbd', 'xpbd every frame')
+                end)
                 sayHangCar('hangcar')
                 local L = SCENARIOS.hangcar.length
-                for _, m in ipairs({ c, x }) do
+                -- (XPBD first: a check that fails ends the test, and Classic's would hide XPBD's)
+                for _, m in ipairs({ x, c }) do
                     assertTrue(m.depth < L * 3 and (m.speedEnd or 9) < 1.0,
                         ('%s: the car hangs from the rope (%.1f m under the tie, %.2f m/s at the end)'):format(m.engine, m.depth, m.speedEnd or 0))
                     -- Hanging still, the rope holds up the car's weight: the pull it says it gives, give or take a quarter
@@ -844,7 +868,7 @@ RegisterTestModule({
                 local c = runCatch(source, ctx, 'catch', 'classic')
                 local x = runCatch(source, ctx, 'catch', 'xpbd')
                 sayCatch('catch')
-                for _, m in ipairs({ c, x }) do
+                for _, m in ipairs({ x, c }) do
                     assertTrue(m.released, ('%s: the cars were let go and fell (they hung where they were held: %.1f / %.1f m over the rope)'):format(
                         m.engine, -(m.below1 or 0), -(m.below2 or 0)))
                     assertTrue(m.caught, ('%s: the stretched rope catches the falling one and holds both cars (%.1f / %.1f m under it at the end%s)'):format(

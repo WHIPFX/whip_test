@@ -42,7 +42,9 @@ RegisterTestModule({
                 end
                 assertNotNil(got, 'given')
                 assertEqual(count(source), before + 2, 'two in their pockets while it runs')
-                DK.steer(r.runId, 'take', 'hold', 'done')
+                assertNotNil(DK.waiting(r.runId, 'hold', 5000), 'the Wait waits')
+                local ok, why = DK.steer(r.runId, 'take', 'hold', 'done')
+                assertTrue(ok, 'Take (' .. tostring(why) .. ')')
                 assertNotNil(DK.over(r.runId), 'it ended')
                 local back = waitFor(function() return count(source) == before end, 8000)
                 assertTrue(back ~= nil, ('taken back at its end, "theirs to keep" or not (%d, had %d)'):format(count(source), before))

@@ -350,6 +350,12 @@ local function camOn(c)
     RenderScriptCams(true, false, 0, true, true)
 end
 
+--- The still camera kept on `entity` from now on, by the game (a car that falls out of sight otherwise): aimed once,
+--- nothing done for it every frame.
+local function camFollow(entity)
+    if stillCam and entity and yes(DoesEntityExist(entity)) then PointCamAtEntity(stillCam, entity, 0.0, 0.0, 0.0, true) end
+end
+
 local function camOff()
     if not stillCam then return end
     RenderScriptCams(false, false, 0, true, true)
@@ -623,6 +629,7 @@ local function measureCatch(a, cars)
         ActivatePhysics(cars[i])
         SetEntityVelocity(cars[i], 0.0, 0.0, -0.01)
     end
+    camFollow(cars[1])
     local m = {
         frames = 0, time = 0.0, lowest = math.huge, onFrames = 0, wasOn = false, onAt = false, offAt = false,
         stoppedAt = false, lowerStretchMax = -1.0, upperStretchMax = -1.0, pullMax = 0.0, nodeSpeedMax = 0.0,
@@ -693,9 +700,13 @@ local function measureCatch(a, cars)
         below1 = lowerZ - p1.z, below2 = lowerZ - p2.z, lowestBelow = lowerZ - m.lowest,
         apart = math.abs(p1.z - p2.z),
         speedEnd = math.max(#v1, #v2),
+        -- How far under the stretched rope the lower car hangs at the end
+        depth = lowerZ - math.min(p1.z, p2.z),
         released = m.fellAt ~= nil and m.fellAt ~= false, fellAt = m.fellAt or false,
         onShare = m.onFrames / n, onAt = m.onAt, offAt = m.offAt, onEnd = on, stoppedAt = m.stoppedAt,
-        caught = m.wasOn and on and (lowerZ - math.min(p1.z, p2.z)) < 25.0,
+        -- Caught: on the stretched rope at the end, both cars hanging still, nowhere near the ground 100 m down (how far
+        -- under it they hang is its own check: depth)
+        caught = m.wasOn and on and math.max(#v1, #v2) < 1.0 and (lowerZ - math.min(p1.z, p2.z)) < 80.0,
         lowerStretchMax = m.lowerStretchMax, upperStretchMax = m.upperStretchMax,
         lowerStretchEnd = l and l.stretch or false, upperStretchEnd = u and u.stretch or false,
         pullMax = m.pullMax, nodeSpeedMax = m.nodeSpeedMax, nodeSpeedMean = m.nodeSpeedSum / n, spinMax = m.spinMax,
@@ -717,15 +728,95 @@ ASK.ropeHoldCars = function(a)
     holdTester(a.view)
     camOn(a.cam)
     local cars = {}
-    for i = 1, 2 do
+    for i = 1, #a.cars do
         local e = waitFor(function() local x = entityOfNet(a.cars[i]) return x ~= 0 and yes(DoesEntityExist(x)) and x or nil end, 15000)
         if not e then putDown(a.home) return { error = ('car %d never reached this game'):format(i) } end
         cars[i] = e
     end
-    local owned = { one = own(cars[1]), two = own(cars[2]) }
-    for i = 1, 2 do holdAt(cars[i], a.at[i]) end
+    local owned = {}
+    for i = 1, #cars do
+        owned[i] = own(cars[i])
+        holdAt(cars[i], a.at[i])
+    end
     Wait(PAUSE_MS)
     return { owned = owned }
+end
+
+--- A car hanging from a rope tied to a point in the air (server/tests/92_rope.lua's hangcar): how much of the rope's
+--- pull reaches a car off the ground. Hanging still, the rope holds up just its weight: a rope saying it pulls more
+--- than that while the car hangs still is pulling harder than the car feels. a = { rope, car (netId), at (where it is
+--- held), view, cam, topZ (the tie point's height), engine, settle, seconds, home }. Held by ropeHoldCars first.
+ASK.ropeHangCar = function(a)
+    holdTester(a.view)
+    camOn(a.cam)
+    local car = waitFor(function() local x = entityOfNet(a.car) return x ~= 0 and yes(DoesEntityExist(x)) and x or nil end, 15000)
+    if not car then putDown(a.home) return { error = 'the car never reached this game' } end
+    local owned = own(car)
+    holdAt(car, a.at)
+    local ready = waitFor(function()
+        local st = ropeState(a.rope)
+        return st and st.engine == a.engine and exports.whip_rope:GetRopeEndEntity(a.rope, 'tail') == car or nil
+    end, 15000)
+    if not ready then putDown(a.home) return { error = 'the rope was never here in ' .. tostring(a.engine) .. ', tied to the car' } end
+    Wait(math.floor((tonumber(a.settle) or 2.0) * 1000))
+
+    local seconds = tonumber(a.seconds) or 8.0
+    local topZ = tonumber(a.topZ) or 0.0
+    local cost = costFrom(seconds)
+    FreezeEntityPosition(car, false)
+    ActivatePhysics(car)
+    SetEntityVelocity(car, 0.0, 0.0, -0.01)
+    camFollow(car)
+    local frames, time, lowest = 0, 0.0, math.huge
+    local restSum, restN, stretchRest = 0.0, 0, 0.0
+    local series = {}
+    local t0, nextSample = GetGameTimer(), 0.0
+    local last = nil
+    local done, err = pcall(function()
+        while true do
+            local t = (GetGameTimer() - t0) / 1000.0
+            if t >= seconds then break end
+            frames, time = frames + 1, time + GetFrameTime()
+            local p, v = GetEntityCoords(car), GetEntityVelocity(car)
+            if p.z < lowest then lowest = p.z end
+            local s = ropeState(a.rope)
+            if s then last = s end
+            local pull = s and math.max(s.tailPull or 0.0, s.tail or 0.0) or 0.0
+            -- Hanging still, the last half of the run: what the rope says it pulls with
+            if t >= seconds * 0.5 and #v < 0.5 and s then
+                restSum, restN, stretchRest = restSum + pull, restN + 1, s.stretch
+            end
+            if t >= nextSample then
+                nextSample = nextSample + SAMPLE_S
+                series[#series + 1] = { t = r2(t), z = r2(p.z - topZ), vz = r2(v.z), pull = math.floor(pull + 0.5),
+                    st = s and math.floor(s.stretch * 1000 + 0.5) / 1000 or false }
+            end
+            Wait(0)
+        end
+    end)
+    local costUs, sections = costTo(cost, frames)
+    local p, v = GetEntityCoords(car), GetEntityVelocity(car)
+    if yes(DoesEntityExist(car)) then
+        SetEntityVelocity(car, 0.0, 0.0, 0.0)
+        FreezeEntityPosition(car, true)
+    end
+    putDown(a.home)
+    if not done then return { error = 'the run failed: ' .. tostring(err) } end
+    local kg = last and tonumber(last.tailMass) or nil
+    if not kg and yes(DoesEntityExist(car)) then kg = GetVehicleHandlingFloat(car, 'CHandlingData', 'fMass') end
+    local weight = kg and kg > 0 and kg * 9.81 or nil
+    local pullRest = restN > 0 and restSum / restN or false
+    return {
+        engine = last and last.engine or false, owned = owned,
+        frames = frames, seconds = time, fps = time > 0 and frames / time or 0.0,
+        depth = topZ - p.z, lowestDepth = topZ - lowest, speedEnd = #v,
+        kg = kg or false, weight = weight or false,
+        pullRest = pullRest, stretchRest = restN > 0 and stretchRest or false, restFrames = restN,
+        -- The share of the rope's pull the car feels, as its weight over what the rope says (1: all of it)
+        share = (pullRest and weight and pullRest > 0) and weight / pullRest or false,
+        costUs = costUs, sections = sections,
+        series = series,
+    }
 end
 
 ASK.ropeCatch = function(a)

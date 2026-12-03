@@ -308,8 +308,11 @@ local function runCatch(source, ctx, id, engine)
     -- Each car on its side of the stretched rope, facing it (heading - 90 faces across to the right)
     local at1 = { x = mid.x - rx * side, y = mid.y - ry * side, z = z + sc.above, heading = (h - 90.0) % 360.0 }
     local at2 = { x = mid.x + rx * side, y = mid.y + ry * side, z = z + sc.above, heading = (h + 90.0) % 360.0 }
-    local view = DK.at(30, -22)
-    view.z, view.heading = z + 2.0, (h - 90.0) % 360.0
+    -- The still camera: 25 m out on the diagonal between the two ropes (both cars and the crossing in sight, neither
+    -- car behind the other), a little above, looking down at where the cars hang; the tester held 3 m under it
+    local cam = { x = mid.x - (fx + rx) * 18.0, y = mid.y - (fy + ry) * 18.0, z = z + 3.0, tx = mid.x, ty = mid.y,
+                  tz = z - 4.0, fov = 50.0 }
+    local view = { x = cam.x, y = cam.y, z = cam.z - 3.0, heading = (h - 45.0) % 360.0 }
 
     local vid1, net1 = vehicleAt(source, ctx, sc.car, at1, 'L')
     Wait(PAUSE_MS)
@@ -331,7 +334,7 @@ local function runCatch(source, ctx, id, engine)
     Wait(PAUSE_MS)
 
     local m, answered = DK.ask(source, 'ropeCatch', {
-        lower = lower, upper = upper, cars = { net1, net2 }, at = { at1, at2 }, view = view, lowerZ = z,
+        lower = lower, upper = upper, cars = { net1, net2 }, at = { at1, at2 }, view = view, cam = cam, lowerZ = z,
         engine = engine, settle = sc.settle, seconds = sc.seconds, home = homeSpot(),
     }, math.floor((sc.settle + sc.seconds + 60) * 1000))
 

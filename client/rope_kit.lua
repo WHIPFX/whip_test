@@ -334,8 +334,36 @@ local function holdTester(at)
     SetEntityHeading(ped, (tonumber(at.heading) or 0.0) + 0.0)
 end
 
---- The tester back on the ground at `at`, on their feet, whatever happened up there.
+-- A still camera on what is tested up in the air (the catch): made once, aimed once (its angle worked out here, not
+-- a look-at the game updates), nothing done for it every frame. Taken down with the tester (putDown).
+local stillCam = nil
+
+--- The still camera at `c` (x, y, z), looking at c.tx, c.ty, c.tz, c.fov wide.
+local function camOn(c)
+    if stillCam or type(c) ~= 'table' then return end
+    local dx, dy, dz = c.tx - c.x, c.ty - c.y, c.tz - c.z
+    local yaw = math.deg(math.atan(-dx, dy))
+    local pitch = math.deg(math.atan(dz, math.sqrt(dx * dx + dy * dy)))
+    stillCam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', c.x + 0.0, c.y + 0.0, c.z + 0.0, pitch, 0.0, yaw,
+        (tonumber(c.fov) or 50.0) + 0.0, true, 2)
+    RenderScriptCams(true, false, 0, true, true)
+end
+
+local function camOff()
+    if not stillCam then return end
+    RenderScriptCams(false, false, 0, true, true)
+    DestroyCam(stillCam, false)
+    stillCam = nil
+end
+
+-- (whip_test stopped mid-run: the game's own camera back)
+AddEventHandler('onResourceStop', function(name)
+    if name == GetCurrentResourceName() then camOff() end
+end)
+
+--- The tester back on the ground at `at`, on their feet, whatever happened up there (the still camera off).
 local function putDown(at)
+    camOff()
     local ped = PlayerPedId()
     ClearPedTasksImmediately(ped)
     FreezeEntityPosition(ped, true)
@@ -656,11 +684,12 @@ end
 
 --- A rope between two cars held up in the air, dropped across a rope stretched between two points
 --- (server/tests/92_rope.lua). a = { lower, upper (rope ids), cars = { netId, netId }, at = { where each car is
---- held: x, y, z, heading }, view (where the tester watches from, held there), lowerZ (the stretched rope's height),
---- engine, settle, seconds, home }. Once both ropes are here in the engine asked for, the upper one tied to both cars,
---- and the stretched one settled straight: the cars let go.
+--- held: x, y, z, heading }, view (where the tester is held meanwhile), cam (the still camera: x, y, z, tx, ty, tz,
+--- fov), lowerZ (the stretched rope's height), engine, settle, seconds, home }. Once both ropes are here in the engine
+--- asked for, the upper one tied to both cars, and the stretched one settled straight: the cars let go.
 ASK.ropeCatch = function(a)
     holdTester(a.view)
+    camOn(a.cam)
     local cars = {}
     for i = 1, 2 do
         local e = waitFor(function() local x = entityOfNet(a.cars[i]) return x ~= 0 and yes(DoesEntityExist(x)) and x or nil end, 15000)

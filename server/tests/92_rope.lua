@@ -1,6 +1,11 @@
 -- ============================================
--- Rope: Classic vs XPBD — whip_rope's two rope engines on the same pulls, in the real game
+-- Rope benchmark and Rope logic — whip_rope's two rope engines, Classic and XPBD, in the real game
 -- ============================================
+--
+-- Two modules, each its own card on /test (shared/sections.lua):
+--   Rope benchmark (/test ropebench)  the cars on the ground below, and what each engine costs: rope_results.json
+--   Rope logic     (/test ropelogic)  up in the air (below): a player hanging under a chopper, hovering and flying,
+--                                     and a rope between two falling cars caught by another: rope_logic_results.json
 --
 -- Every scenario runs twice at the test field, once in each engine (whip_rope's Physics.Solver, changed on its
 -- settings page as an admin changes it, and put back after): two cars nose to tail, a rope from the front one's tail
@@ -28,7 +33,8 @@
 local ENGINES = { 'classic', 'xpbd' }
 local WEAK, STRONG, TRUCK = 'asea', 'sultan', 'benson'
 local HELI = 'maverick'
-local RESULTS_FILE = 'rope_results.json'
+local RESULTS_FILE = 'rope_results.json'           -- the benchmark's numbers
+local LOGIC_RESULTS_FILE = 'rope_logic_results.json'   -- the logic's
 local HANG_HEIGHT = 120.0     -- m over the field the chopper hovers (nothing at the airport reaches it)
 local CATCH_HEIGHT = 100.0    -- m over the field the stretched rope is
 local HELI_BELLY = -1.0       -- m: the rope's tie under the chopper, from its middle
@@ -69,7 +75,9 @@ local SCENARIOS = {
     catch = { kind = 'catch', label = 'A rope between two falling cars, caught by a rope stretched 100 m up', car = WEAK,
               span = 10.4, length = 10.0, cross = 10.0, carsApart = 13.0, above = 4.0, settle = 2, seconds = 10 },
 }
-local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'strong', 'hover', 'flying', 'catch' }
+-- Rope benchmark: the cars on the ground (and what each engine costs). Rope logic: up in the air.
+local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'strong' }
+local LOGIC_ORDER = { 'hover', 'flying', 'catch' }
 
 -- A glitch, as the checks read one (sane): XPBD's run of a scenario against Classic's
 local MOST_STRETCH = 0.6      -- past its hard stop (35%) a car hitting it fast runs on a little: never this far
@@ -488,32 +496,58 @@ local function sayCatch(id)
     end
 end
 
---- Everything measured, into rope_results.json (with every run's quarter-second story).
-local function save()
-    local out = { at = os.date('%Y-%m-%d %H:%M:%S'), order = ORDER, scenarios = {}, runs = runs }
-    for id, sc in pairs(SCENARIOS) do
+--- The scenarios of `order` measured, into `file` in this resource's folder (with every run's quarter-second story).
+local function save(file, order)
+    local out = { at = os.date('%Y-%m-%d %H:%M:%S'), order = order, scenarios = {}, runs = {} }
+    local any = false
+    for _, id in ipairs(order) do
+        local sc = SCENARIOS[id]
         if sc.kind then
             out.scenarios[id] = sc
         else
             out.scenarios[id] = { label = sc.label, front = sc.front, back = sc.back, gap = sc.gap, length = sc.length,
                                   seconds = sc.seconds, drive = sc.drive == true, snag = sc.freezeBack == true }
         end
+        if runs[id] then out.runs[id], any = runs[id], true end
     end
+    if not any then return end
     local ok, text = pcall(json.encode, out, { indent = true })
     if not ok then text = json.encode(out) end
-    SaveResourceFile(GetCurrentResourceName(), RESULTS_FILE, text, -1)
-    print(('[whip_test] rope: every number in %s/%s'):format(GetResourcePath(GetCurrentResourceName()), RESULTS_FILE))
+    SaveResourceFile(GetCurrentResourceName(), file, text, -1)
+    print(('[whip_test] rope: every number in %s/%s'):format(GetResourcePath(GetCurrentResourceName()), file))
 end
 
 -- ============================================
--- The module
+-- The modules: Rope benchmark (the cars on the ground, and what each engine costs) and Rope logic (up in the air)
 -- ============================================
 
-RegisterTestModule({
-    order    = 92,
-    category = 'Rope: Classic vs XPBD',
+--- What each engine cost over `order`'s runs (whip_rope's whole frame, the mean of every run timed), and each run's:
+--- XPBD no more than half as much again as Classic.
+local function costOf(order, what)
+    local sum, count = { classic = 0.0, xpbd = 0.0 }, { classic = 0, xpbd = 0 }
+    for _, id in ipairs(order) do
+        for _, e in ipairs(ENGINES) do
+            local m = runs[id] and runs[id][e]
+            if m and type(m.costUs) == 'number' then sum[e], count[e] = sum[e] + m.costUs, count[e] + 1 end
+        end
+    end
+    if count.classic == 0 or count.xpbd == 0 then skip('no run was timed (whip_core\'s /whipcost sections)') end
+    local c, x = sum.classic / count.classic, sum.xpbd / count.xpbd
+    print(('[whip_test] rope: whip_rope a frame, the mean of %s: classic %.0f us, xpbd %.0f us (%.2f x)'):format(what, c, x,
+        x / math.max(c, 1)))
+    for _, id in ipairs(order) do
+        local cm, xm = runs[id] and runs[id].classic, runs[id] and runs[id].xpbd
+        if cm and xm then
+            print(('[whip_test]   %-7s classic %6s us  xpbd %6s us'):format(id, tostring(round(cm.costUs, 0)), tostring(round(xm.costUs, 0))))
+        end
+    end
+    assertTrue(x <= c * 1.5 + 20, ('XPBD %.0f us a frame, Classic %.0f us'):format(x, c))
+end
 
-    setup = function(source, ctx)
+--- Either module's setup: whip_rope here with its test exports, its settings readable, the tester at the field. Its
+--- own scenarios' numbers forgotten (the other module's kept).
+local function setupFor(order)
+    return function(source, ctx)
         if GetResourceState('whip_rope') ~= 'started' then skip('whip_rope is not started') end
         local has = DK.ask(source, 'ropeHas', nil, 5000)
         if not (type(has) == 'table' and has.ok) then skip('this whip_rope has no GetRopeState export (the XPBD branch has it)') end
@@ -521,12 +555,15 @@ RegisterTestModule({
         if not item then skip('whip_rope\'s settings cannot be read here: ' .. tostring(why) .. ' (a permanent admin can)') end
         ctx.solver = item
         ctx.temps, ctx.ropes = {}, {}
-        runs = {}
+        for _, id in ipairs(order) do runs[id] = nil end
         DK.toField(source)
         return ctx
-    end,
+    end
+end
 
-    teardown = function(ctx, source)
+--- Either module's teardown: what it made taken away, the engine as it was, its numbers saved, the tester home.
+local function teardownFor(order, file)
+    return function(ctx, source)
         for _, id in ipairs(ctx.ropes or {}) do pcall(function() exports.whip_rope:RemoveRope(id) end) end
         for _, vid in ipairs(ctx.temps or {}) do
             if exports.whip_core:GetVehicle(vid) then pcall(function() exports.whip_core:DespawnVehicle(vid) end) end
@@ -540,9 +577,16 @@ RegisterTestModule({
                 setRope(source, { path = 'Physics.Solver', value = item.saved })
             end
         end
-        if next(runs) then save() end
+        save(file, order)
         if source then DK.goHome(source) end
-    end,
+    end
+end
+
+RegisterTestModule({
+    order    = 92,
+    category = 'Rope benchmark',
+    setup    = setupFor(ORDER),
+    teardown = teardownFor(ORDER, RESULTS_FILE),
 
     tests = {
         {
@@ -656,6 +700,20 @@ RegisterTestModule({
             end,
         },
         {
+            name = 'What each engine costs (whip_rope\'s whole frame, every run with a rope): XPBD no more than 1.5 x Classic',
+            fn = function() costOf(ORDER, 'the cars on the ground') end,
+        },
+    },
+})
+
+RegisterTestModule({
+    order    = 93,
+    category = 'Rope logic',
+    setup    = setupFor(LOGIC_ORDER),
+    teardown = teardownFor(LOGIC_ORDER, LOGIC_RESULTS_FILE),
+
+    tests = {
+        {
             name = 'A player hanging under a hovering chopper: in both engines the ragdoll holds on, and together',
             fn = function(source, ctx)
                 local c = runHang(source, ctx, 'hover', 'classic')
@@ -714,29 +772,8 @@ RegisterTestModule({
             end,
         },
         {
-            name = 'What each engine costs (whip_rope\'s whole frame, every run with a rope): XPBD no more than 1.5 x Classic',
-            fn = function()
-                -- The mean over the cars on the ground (as every run before the ones up in the air), each air one on its own
-                local sum, count = { classic = 0.0, xpbd = 0.0 }, { classic = 0, xpbd = 0 }
-                for _, id in ipairs(ORDER) do
-                    for _, e in ipairs(ENGINES) do
-                        local m = runs[id] and runs[id][e]
-                        if m and type(m.costUs) == 'number' and not SCENARIOS[id].kind then
-                            sum[e], count[e] = sum[e] + m.costUs, count[e] + 1
-                        end
-                    end
-                end
-                if count.classic == 0 or count.xpbd == 0 then skip('no run was timed (whip_core\'s /whipcost sections)') end
-                local c, x = sum.classic / count.classic, sum.xpbd / count.xpbd
-                print(('[whip_test] rope: whip_rope a frame, the mean of the runs on the ground: classic %.0f us, xpbd %.0f us (%.2f x)'):format(c, x, x / math.max(c, 1)))
-                for _, id in ipairs(ORDER) do
-                    local cm, xm = runs[id] and runs[id].classic, runs[id] and runs[id].xpbd
-                    if cm and xm then
-                        print(('[whip_test]   %-7s classic %6s us  xpbd %6s us'):format(id, tostring(round(cm.costUs, 0)), tostring(round(xm.costUs, 0))))
-                    end
-                end
-                assertTrue(x <= c * 1.5 + 20, ('XPBD %.0f us a frame, Classic %.0f us'):format(x, c))
-            end,
+            name = 'What each engine costs up in the air (whip_rope\'s whole frame, every run): XPBD no more than 1.5 x Classic',
+            fn = function() costOf(LOGIC_ORDER, 'the runs up in the air') end,
         },
     },
 })

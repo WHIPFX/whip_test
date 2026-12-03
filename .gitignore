@@ -1,2 +1,3 @@
-# What the rope module measured (server/tests/92_rope.lua)
+# What the rope modules measured (server/tests/92_rope.lua): Rope benchmark, Rope logic
 rope_results.json
+rope_logic_results.json

@@ -1,10 +1,11 @@
---- The first accessory slot that takes any item. A typed one (slot 4, which whip_test makes
---- bandage-only for the run) refuses food on every path.
+--- The first accessory slot that takes any item. A typed one (Phone, Money, Keys, or slot 4, which
+--- whip_test makes bandage-only for the run) refuses food on every path; runner.lua makes slot 5
+--- plain for the run.
 ---@return number|nil
 local function untypedAccessorySlot()
     local untyped
     for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-        if not def.accepts and (not untyped or slot < untyped) then untyped = slot end
+        if AccessoryTakesAnything(def) and (not untyped or slot < untyped) then untyped = slot end
     end
     return untyped
 end
@@ -604,7 +605,7 @@ RegisterTestModule({
                 -- means every slot that would accept the overflow, which is exactly this set.
                 local typed = {}
                 for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-                    if def.accepts then typed[slot] = true end
+                    if not AccessoryTakesAnything(def) then typed[slot] = true end
                 end
                 local function takesAnything(c, i)
                     return not (c == 'accessory' and typed[i])

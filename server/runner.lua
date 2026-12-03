@@ -11,17 +11,18 @@
 --
 --   a run starts  → slot 4 relabels to "Medkit" on every LIVE client and accepts only a
 --                   bandage (server-enforced — drag anything else in and the STORE refuses,
---                   not just the UI). whip's own strip has no typed slot, and 24_placement and
---                   25_storemove need one.
---   it finishes   → slot 4 goes back to whip's own plain slot, live (ReleaseTag), before the
+--                   not just the UI): 24_placement and 25_storemove need a slot typed for one item.
+--                   Slot 5 becomes a plain slot that takes anything: whip's own strip is typed
+--                   (Phone, Money, Keys), and the moves, totals and fall-through tests need one
+--                   accessory slot an ordinary item can go in.
+--   it finishes   → both go back to whip's own slots, live (ReleaseTag), before the
 --                   tester's inventory is put back. Stopping whip_test does the same.
 --
--- Only for a run: whip_test is ensured on both servers, and a slot that refuses everything
--- but a bandage all day is not the strip Josh plays with (5 Nov 2026: every slot takes
--- anything).
+-- Only for a run: whip_test is ensured on both servers, and the strip a player uses is whip's own.
 local _stripTag, _stripRuns = nil, 0
 
---- Make slot 4 the Medkit slot for this run. Each run has its own tag: a released one stays closed.
+--- Make slot 4 the Medkit slot and slot 5 a plain one for this run. Each run has its own tag: a
+--- released one stays closed.
 local function typeTestSlot()
     _stripRuns = _stripRuns + 1
     _stripTag = ('whip_test:strip:%d:%d'):format(os.time(), _stripRuns)
@@ -32,6 +33,32 @@ local function typeTestSlot()
         tag     = _stripTag,
     })
     if not ok then print(('[whip_test] no Medkit slot for this run: %s'):format(tostring(why))) end
+    ok, why = exports.whip_core:RegisterAccessorySlot({
+        slot  = 5,
+        label = 'Test',
+        tag   = _stripTag,
+    })
+    if not ok then print(('[whip_test] no plain slot for this run: %s'):format(tostring(why))) end
+end
+
+--- Does this accessory slot take any item? (GetAccessorySlots: `accepts` is a list of items and
+--- `keys` takes ignition keys; a slot with neither takes anything.)
+---@param def table  one slot from GetAccessorySlots
+---@return boolean
+function AccessoryTakesAnything(def)
+    return type(def) == 'table' and not def.accepts and not def.keys
+end
+
+--- Does this accessory slot's `accepts` list name this item?
+---@param def table  one slot from GetAccessorySlots
+---@param item string
+---@return boolean
+function AccessoryAccepts(def, item)
+    if type(def) ~= 'table' or type(def.accepts) ~= 'table' then return false end
+    for _, a in ipairs(def.accepts) do
+        if a == item then return true end
+    end
+    return false
 end
 
 --- Give slot 4 back to whip's own plain slot.

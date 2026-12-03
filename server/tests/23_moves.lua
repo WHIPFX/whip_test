@@ -85,7 +85,7 @@ end
 local function claimAccessory(source)
     local free
     for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-        if not def.accepts and (not free or slot < free) then free = slot end
+        if AccessoryTakesAnything(def) and (not free or slot < free) then free = slot end
     end
     assertNotNil(free, 'the accessory strip has a slot that accepts anything')
     pcall(exports.whip_core.StoreTake, exports.whip_core, PocketAddr(source, 'accessory', free))

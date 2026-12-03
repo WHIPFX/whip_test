@@ -704,9 +704,10 @@ local function measureCatch(a, cars)
         depth = lowerZ - math.min(p1.z, p2.z),
         released = m.fellAt ~= nil and m.fellAt ~= false, fellAt = m.fellAt or false,
         onShare = m.onFrames / n, onAt = m.onAt, offAt = m.offAt, onEnd = on, stoppedAt = m.stoppedAt,
-        -- Caught: on the stretched rope at the end, both cars hanging still, nowhere near the ground 100 m down (how far
-        -- under it they hang is its own check: depth)
-        caught = m.wasOn and on and math.max(#v1, #v2) < 1.0 and (lowerZ - math.min(p1.z, p2.z)) < 80.0,
+        -- Caught: on the stretched rope at the end, neither car falling (swinging, they may still move sideways), nowhere
+        -- near the ground 100 m down (how far under it they hang, and how level, are their own checks)
+        caught = m.wasOn and on and math.max(math.abs(v1.z), math.abs(v2.z)) < 1.0 and (lowerZ - math.min(p1.z, p2.z)) < 80.0,
+        fallEnd = math.max(math.abs(v1.z), math.abs(v2.z)),
         lowerStretchMax = m.lowerStretchMax, upperStretchMax = m.upperStretchMax,
         lowerStretchEnd = l and l.stretch or false, upperStretchEnd = u and u.stretch or false,
         pullMax = m.pullMax, nodeSpeedMax = m.nodeSpeedMax, nodeSpeedMean = m.nodeSpeedSum / n, spinMax = m.spinMax,

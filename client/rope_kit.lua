@@ -11,6 +11,7 @@ local ASK = DirectorKitAsk
 
 local THROTTLE = 71     -- INPUT_VEH_ACCELERATE
 local SAMPLE_S = 0.25   -- a line of the run's story every quarter second
+local PAUSE_MS = 1000   -- a moment for what was just made or done to settle before the next thing
 
 --- A yes or no read, as true or false: some natives answer 1 and 0. nil stays nil.
 local function yes(v)
@@ -71,30 +72,38 @@ end
 --- One run (see the top). a = { rope, front, back (netIds), engine, drive, throttle, freezeBack, freezeFront, settle,
 --- seconds }. No rope (a baseline): the cars alone.
 ASK.ropeRun = function(a)
-    local front, back = entityOfNet(a.front), entityOfNet(a.back)
-    if front == 0 or back == 0 then return { error = 'the cars are not on this game' } end
+    -- Never in a hurry: each thing waited for until this game has it, then a moment more for it to settle. A server's
+    -- new car reaches this game a moment after the server has it.
+    local front = waitFor(function() local e = entityOfNet(a.front) return e ~= 0 and yes(DoesEntityExist(e)) and e or nil end, 15000)
+    local back = waitFor(function() local e = entityOfNet(a.back) return e ~= 0 and yes(DoesEntityExist(e)) and e or nil end, 15000)
+    if not front or not back then
+        return { error = ('the %s car never reached this game (netId %s)'):format(front and 'back' or 'front',
+            tostring(front and a.back or a.front)) }
+    end
     local ped = PlayerPedId()
     local seconds = tonumber(a.seconds) or 5.0
+    Wait(PAUSE_MS)
 
     -- whip_rope's game has built the rope, in the engine asked for (the settings change reaches it a moment later)
     if a.rope then
         local s = waitFor(function()
             local st = ropeState(a.rope)
             return st and (not a.engine or st.engine == a.engine) and st or nil
-        end, 10000)
+        end, 15000)
         if not s then
             local st = ropeState(a.rope)
             return { error = st and ('the rope runs ' .. tostring(st.engine) .. ', not ' .. tostring(a.engine))
                 or 'whip_rope never built the rope on this game' }
         end
+        Wait(PAUSE_MS)
     end
 
     -- Both cars this game's to move (whip_rope pulls only what its game owns)
     for _, e in ipairs({ front, back }) do
-        local deadline = GetGameTimer() + 3000
+        local deadline = GetGameTimer() + 6000
         while NetworkGetEntityOwner(e) ~= PlayerId() and GetGameTimer() < deadline do
             NetworkRequestControlOfEntity(e)
-            Wait(50)
+            Wait(100)
         end
     end
     local owned = { front = NetworkGetEntityOwner(front) == PlayerId(), back = NetworkGetEntityOwner(back) == PlayerId() }
@@ -103,12 +112,14 @@ ASK.ropeRun = function(a)
     if a.freezeFront then FreezeEntityPosition(front, true) end
     if a.drive then
         SetPedIntoVehicle(ped, front, -1)
-        Wait(500)
+        waitFor(function() return GetVehiclePedIsIn(ped, false) == front end, 5000)
+        Wait(PAUSE_MS)
         -- The engine on, as a player turns it on (whip_core's ignition: the key is in it)
         ExecuteCommand('+whip_ignition_on')
-        Wait(0)
+        Wait(100)
         ExecuteCommand('-whip_ignition_on')
-        waitFor(function() return yes(GetIsVehicleEngineRunning(front)) end, 3000)
+        waitFor(function() return yes(GetIsVehicleEngineRunning(front)) end, 5000)
+        Wait(PAUSE_MS)
     end
 
     -- Settled: the rope lies where it fell, the cars on their wheels
@@ -225,7 +236,8 @@ ASK.ropeRun = function(a)
     -- Out of the car (warped), the snag let go
     if a.drive and GetVehiclePedIsIn(ped, false) == front then
         TaskLeaveVehicle(ped, front, 16)
-        Wait(800)
+        waitFor(function() return GetVehiclePedIsIn(ped, false) == 0 end, 5000)
+        Wait(PAUSE_MS)
     end
     if a.freezeBack then FreezeEntityPosition(back, false) end
     if a.freezeFront then FreezeEntityPosition(front, false) end

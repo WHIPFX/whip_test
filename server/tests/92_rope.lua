@@ -18,6 +18,13 @@ local ENGINES = { 'classic', 'xpbd' }
 local WEAK, STRONG, TRUCK = 'asea', 'sultan', 'benson'
 local RESULTS_FILE = 'rope_results.json'
 
+-- Never in a hurry: each step waits for what it made to be there (on the server, then on the tester's game), and then
+-- a moment more. A car the server has just made reaches the tester's game a moment later; one asked for straight
+-- away is not there yet.
+local PAUSE_MS = 1500         -- after a step, before the next
+local SETTLE_CARS_MS = 2500   -- new cars on the tester's game: onto their wheels before the rope is tied
+local AFTER_RUN_MS = 3000     -- the rope and cars taken away: gone everywhere before the next run
+
 --- The scenarios, in the order run. gap: from the front car's tail to the back car's nose (m); length: the rope's.
 local SCENARIOS = {
     rest = { label = 'Two parked cars, a slack rope', front = WEAK, back = WEAK, gap = 4.0, length = 6.0,
@@ -87,10 +94,12 @@ local function run(source, ctx, id, engine)
     if engine then
         local ok, why = setRope(source, { path = 'Physics.Solver', value = engine })
         assertTrue(ok, ('whip_rope set to %s (%s)'):format(engine, tostring(why)))
+        Wait(PAUSE_MS)
     end
     standAside(source)
+    Wait(PAUSE_MS)
 
-    local lay, came = DK.ask(source, 'ropeLayout', { front = sc.front, back = sc.back, gap = sc.gap, at = DK.at(20, 0) }, 15000)
+    local lay, came = DK.ask(source, 'ropeLayout', { front = sc.front, back = sc.back, gap = sc.gap, at = DK.at(20, 0) }, 20000)
     assertTrue(came and type(lay) == 'table' and not lay.error, 'the cars laid out (' .. tostring(lay and lay.error) .. ')')
 
     ctx.serial = (ctx.serial or 0) + 1
@@ -110,7 +119,15 @@ local function run(source, ctx, id, engine)
         end, 10000)
         assertTrue(net ~= nil, 'the ' .. which .. ' car is in the world')
         made[which] = { id = vid, net = net }
+        Wait(PAUSE_MS)
     end
+
+    -- Both cars on the tester's game, then a moment for them to come down onto their wheels
+    for _, which in ipairs({ 'front', 'back' }) do
+        local seen = DK.until_(source, { net = made[which].net }, function() return true end, 20000)
+        assertTrue(seen ~= nil, ('the %s car (%s) reached the tester\'s game'):format(which, sc[which]))
+    end
+    Wait(SETTLE_CARS_MS)
 
     local ropeId = nil
     if engine then
@@ -122,17 +139,26 @@ local function run(source, ctx, id, engine)
         })
         assertOk(ropeId, why, 'CreateRope')
         ctx.ropes[#ctx.ropes + 1] = ropeId
+        Wait(PAUSE_MS)
     end
 
     local m, answered = DK.ask(source, 'ropeRun', {
         rope = ropeId, front = made.front.net, back = made.back.net, engine = engine, drive = sc.drive,
         freezeBack = sc.freezeBack, freezeFront = sc.freezeFront, settle = sc.settle, seconds = sc.seconds,
-    }, math.floor((sc.settle + sc.seconds + 30) * 1000))
+    }, math.floor((sc.settle + sc.seconds + 60) * 1000))
 
-    -- Taken away again, whatever the run said
-    if ropeId then exports.whip_rope:RemoveRope(ropeId) end
-    if GetVehiclePedIsIn(GetPlayerPed(source), false) ~= 0 then ClientLeaveVehicle(source) end
+    -- Taken away again, whatever the run said, a step at a time
+    Wait(PAUSE_MS)
+    if ropeId then
+        exports.whip_rope:RemoveRope(ropeId)
+        Wait(PAUSE_MS)
+    end
+    if GetVehiclePedIsIn(GetPlayerPed(source), false) ~= 0 then
+        ClientLeaveVehicle(source)
+        Wait(PAUSE_MS)
+    end
     for _, which in ipairs({ 'front', 'back' }) do exports.whip_core:DespawnVehicle(made[which].id) end
+    Wait(AFTER_RUN_MS)
 
     assertTrue(answered and type(m) == 'table', 'the tester\'s game ran it')
     assertTrue(not m.error, tostring(m.error))

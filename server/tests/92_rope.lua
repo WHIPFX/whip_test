@@ -31,10 +31,11 @@ local AFTER_RUN_MS = 200      -- the rope and cars taken away: gone everywhere b
 
 --- The scenarios, in the order run. gap: from the front car's tail to the back car's nose (m); length: the rope's.
 local SCENARIOS = {
+    -- (Watched once settled: a rope laid out slides into place along the ground for about 10 s, then lies still)
     rest = { label = 'Two parked cars, a slack rope', front = WEAK, back = WEAK, gap = 4.0, length = 6.0,
-             settle = 3, seconds = 8 },
+             settle = 12, seconds = 6 },
     still = { label = 'Two frozen cars, a slack rope (the rope alone)', front = WEAK, back = WEAK, gap = 4.0,
-              length = 6.0, settle = 3, seconds = 8, freezeFront = true, freezeBack = true },
+              length = 6.0, settle = 12, seconds = 6, freezeFront = true, freezeBack = true },
     taut = { label = 'Two parked cars, the rope 15% past its length', front = WEAK, back = WEAK, gap = 6.9,
              length = 6.0, settle = 0.5, seconds = 10 },
     slack = { label = 'A weak car driving off with 13 m of slack', front = WEAK, back = WEAK, gap = 1.0, length = 14.0,
@@ -337,6 +338,10 @@ RegisterTestModule({
                 sane(c, x)
                 assertTrue(x.nodeSpeedMean <= math.max(c.nodeSpeedMean * 2.0, 0.1),
                     ('XPBD\'s rope no busier than Classic\'s: %.3f m/s, Classic %.3f'):format(x.nodeSpeedMean, c.nodeSpeedMean))
+                -- A taut rope between parked cars pulls on their brakes and nothing changes: under XPBD it rests
+                assertTrue(x.restShare > 0.3,
+                    ('XPBD\'s taut rope between parked cars rests (%.0f%% of the run; not: %s)'):format(x.restShare * 100,
+                        restLine(x)))
             end,
         },
         {

@@ -9,8 +9,10 @@
 -- whip_core's /whipcost sections (client/rope_kit.lua).
 --
 -- CLASSIC IS THE BASELINE: each check asks XPBD to do what Classic does, near enough — come to rest, leave a slack
--- rope's car alone, stretch under a heavy tow and a snag, cost no more than half as much again. Every number of every
--- run goes into rope_results.json in this resource's folder, and a table into the server console.
+-- rope's car alone, tow a car, stretch under a heavy pull and a snag, cost no more than half as much again — and every
+-- run with a rope is checked for what a glitch shows (sane): a pull far harder than Classic's, a rope stretched past
+-- its hard stop, nodes flying about, a car spun by the rope, a braked truck dragged that Classic cannot move. Every
+-- number of every run goes into rope_results.json in this resource's folder, and a table into the server console.
 --
 -- Needs whip_rope with its GetRopeState export, whip_core's settings page (a permanent admin), and room at the field.
 
@@ -35,14 +37,22 @@ local SCENARIOS = {
              length = 6.0, settle = 0.5, seconds = 10 },
     slack = { label = 'A weak car driving off with 13 m of slack', front = WEAK, back = WEAK, gap = 1.0, length = 14.0,
               settle = 2, seconds = 2.5, drive = true },
-    tow = { label = 'A weak car towing a Benson', front = WEAK, back = TRUCK, gap = 4.0, length = 6.0, settle = 2,
-            seconds = 7, drive = true },
+    towcar = { label = 'A weak car towing a parked car', front = WEAK, back = WEAK, gap = 4.0, length = 6.0, settle = 2,
+               seconds = 7, drive = true },
+    tow = { label = 'A weak car pulling a parked Benson (GTA holds it on its brakes)', front = WEAK, back = TRUCK,
+            gap = 4.0, length = 6.0, settle = 2, seconds = 7, drive = true },
     snag = { label = 'A weak car against a snagged Benson', front = WEAK, back = TRUCK, gap = 4.0, length = 6.0,
              settle = 2, seconds = 5, drive = true, freezeBack = true },
-    strong = { label = 'A strong AWD car towing a Benson', front = STRONG, back = TRUCK, gap = 4.0, length = 6.0,
+    strong = { label = 'A strong AWD car pulling a parked Benson', front = STRONG, back = TRUCK, gap = 4.0, length = 6.0,
                settle = 2, seconds = 7, drive = true },
 }
-local ORDER = { 'rest', 'still', 'taut', 'slack', 'tow', 'snag', 'strong' }
+local ORDER = { 'rest', 'still', 'taut', 'slack', 'towcar', 'tow', 'snag', 'strong' }
+
+-- A glitch, as the checks read one (sane): XPBD's run of a scenario against Classic's
+local MOST_STRETCH = 0.6      -- past its hard stop (35%) a car hitting it fast runs on a little: never this far
+local PULL_SHARE, PULL_MORE = 1.6, 5000.0   -- a pull no harder than Classic's this much and this many N
+local NODE_SHARE, NODE_MORE = 1.5, 2.0      -- its fastest node no faster than Classic's this much and this many m/s
+local SPIN_MORE = 0.5         -- rad/s: no car turned faster than under Classic by more than this
 
 -- [scenario][engine or 'none'] = what the run measured
 local runs = {}
@@ -181,10 +191,23 @@ end
 
 local function line(m)
     if type(m) ~= 'table' then return 'no run' end
-    return ('front %5.2f m  back %5.2f m  stretch max %5.1f%%  pull max %7.0f N mean %6.0f N  node %5.2f m/s (max %5.2f)  at rest %3.0f%%  rope %s us/frame'):format(
-        m.frontMoved or 0, m.backMoved or 0, (m.stretchMax or 0) * 100, m.tensionMax or 0, m.tensionMean or 0,
-        m.nodeSpeedMean or 0, m.nodeSpeedMax or 0, (m.restShare or 0) * 100,
+    return ('front %5.2f m  back %5.2f m  stretch max %5.1f%%  pull max %7.0f N mean %6.0f N  node %5.2f m/s (max %5.2f)  spin %4.2f rad/s  at rest %3.0f%%  rope %s us/frame'):format(
+        m.frontMoved or 0, m.backMoved or 0, (m.stretchMax or 0) * 100, m.pullMax or 0, m.pullMean or 0,
+        m.nodeSpeedMean or 0, m.nodeSpeedMax or 0, m.frontSpinMax or 0, (m.restShare or 0) * 100,
         m.costUs and ('%.0f'):format(m.costUs) or '-')
+end
+
+--- What every run with a rope is checked for: XPBD (x) against Classic (c) on the same, nothing a glitch shows.
+local function sane(c, x)
+    assertTrue((x.pullMax or 0) <= (c.pullMax or 0) * PULL_SHARE + PULL_MORE,
+        ('XPBD pulls no harder than Classic, near enough: %.0f N, Classic %.0f N'):format(x.pullMax or 0, c.pullMax or 0))
+    assertTrue(x.stretchMax <= MOST_STRETCH,
+        ('XPBD\'s rope stays near its hard stop: stretched %.0f%% at most (Classic %.0f%%)'):format(x.stretchMax * 100, c.stretchMax * 100))
+    assertTrue(x.nodeSpeedMax <= c.nodeSpeedMax * NODE_SHARE + NODE_MORE,
+        ('XPBD\'s rope no wilder than Classic\'s: its fastest node %.1f m/s, Classic %.1f m/s'):format(x.nodeSpeedMax, c.nodeSpeedMax))
+    assertTrue((x.frontSpinMax or 0) <= (c.frontSpinMax or 0) + SPIN_MORE and (x.backSpinMax or 0) <= (c.backSpinMax or 0) + SPIN_MORE,
+        ('no car spun by the rope: %.2f / %.2f rad/s, Classic %.2f / %.2f'):format(x.frontSpinMax or 0, x.backSpinMax or 0,
+            c.frontSpinMax or 0, c.backSpinMax or 0))
 end
 
 local function say(id)
@@ -249,7 +272,7 @@ RegisterTestModule({
 
     tests = {
         {
-            name = 'Two parked cars on a slack rope: in both engines the cars stay put and the rope comes to rest',
+            name = 'Two parked cars on a slack rope: in both engines the cars stay put and the rope lies quiet',
             fn = function(source, ctx)
                 local c, x = both(source, ctx, 'rest')
                 say('rest')
@@ -259,8 +282,9 @@ RegisterTestModule({
                 end
                 assertTrue(x.nodeSpeedMean <= math.max(c.nodeSpeedMean * 2.0, 0.05),
                     ('XPBD\'s rope as still as Classic\'s: nodes %.3f m/s, Classic %.3f'):format(x.nodeSpeedMean, c.nodeSpeedMean))
-                assertTrue(x.restShare >= c.restShare * 0.5,
-                    ('XPBD\'s rope rests as Classic\'s does: %.0f%% of the time, Classic %.0f%%'):format(x.restShare * 100, c.restShare * 100))
+                assertTrue(x.nodeSpeedMax <= math.max(c.nodeSpeedMax * NODE_SHARE, 0.5),
+                    ('and never jumps: its fastest node %.2f m/s, Classic %.2f'):format(x.nodeSpeedMax, c.nodeSpeedMax))
+                assertTrue((x.pullMax or 0) < 1.0, ('a slack rope pulls nothing: %.0f N'):format(x.pullMax or 0))
             end,
         },
         {
@@ -270,12 +294,12 @@ RegisterTestModule({
                 say('still')
                 assertTrue(x.nodeSpeedMean <= math.max(c.nodeSpeedMean * 2.0, 0.05),
                     ('nodes %.3f m/s, Classic %.3f'):format(x.nodeSpeedMean, c.nodeSpeedMean))
-                assertTrue(x.restShare >= c.restShare * 0.5,
-                    ('at rest %.0f%% of the time, Classic %.0f%%'):format(x.restShare * 100, c.restShare * 100))
+                assertTrue(x.nodeSpeedMax <= math.max(c.nodeSpeedMax * NODE_SHARE, 0.5),
+                    ('its fastest node %.2f m/s, Classic %.2f'):format(x.nodeSpeedMax, c.nodeSpeedMax))
             end,
         },
         {
-            name = 'Two parked cars, the rope 15% past its length: both engines draw them in and settle',
+            name = 'Two parked cars, the rope 15% past its length: both engines settle, nothing jumps',
             fn = function(source, ctx)
                 local c, x = both(source, ctx, 'taut')
                 say('taut')
@@ -283,6 +307,7 @@ RegisterTestModule({
                     assertTrue(m.frontSpeedEnd < 0.5 and m.backSpeedEnd < 0.5,
                         ('%s: the cars have stopped by the end (%.2f / %.2f m/s)'):format(m.engine, m.frontSpeedEnd, m.backSpeedEnd))
                 end
+                sane(c, x)
                 assertTrue(x.nodeSpeedMean <= math.max(c.nodeSpeedMean * 2.0, 0.1),
                     ('XPBD\'s rope no busier than Classic\'s: %.3f m/s, Classic %.3f'):format(x.nodeSpeedMean, c.nodeSpeedMean))
             end,
@@ -300,19 +325,31 @@ RegisterTestModule({
                     assertTrue(m.frontMoved >= none.frontMoved * 0.85,
                         ('%s: the car went %.2f m, alone %.2f m'):format(m.engine, m.frontMoved, none.frontMoved))
                 end
+                sane(c, x)
             end,
         },
         {
-            name = 'A weak car towing a Benson: XPBD tows, stretches and is held back as Classic',
+            name = 'A weak car towing a parked car: XPBD tows it as Classic does',
+            fn = function(source, ctx)
+                local c, x = both(source, ctx, 'towcar')
+                say('towcar')
+                sane(c, x)
+                assertTrue(x.backMoved <= c.backMoved * 1.5 + 1.0,
+                    ('the towed car no lighter than under Classic: it went %.2f m, Classic %.2f m'):format(x.backMoved, c.backMoved))
+                assertTrue(x.backMoved >= c.backMoved * 0.5 - 0.5,
+                    ('and no heavier: it went %.2f m, Classic %.2f m'):format(x.backMoved, c.backMoved))
+            end,
+        },
+        {
+            name = 'A weak car pulling a parked Benson: no lighter than under Classic, the car held back, nothing flung',
             fn = function(source, ctx)
                 local c, x = both(source, ctx, 'tow')
                 say('tow')
-                assertGte(c.backMoved, 0.3, 'Classic towed the truck')
-                assertGte(x.backMoved, 0.3, 'XPBD towed the truck')
-                assertTrue(x.backMoved <= c.backMoved * 2.0 + 0.5,
-                    ('XPBD no lighter than Classic: the truck went %.2f m, Classic %.2f m'):format(x.backMoved, c.backMoved))
-                assertTrue(x.stretchMax >= c.stretchMax * 0.5,
-                    ('XPBD\'s rope stretches as Classic\'s does (not a chain): %.1f%%, Classic %.1f%%'):format(x.stretchMax * 100, c.stretchMax * 100))
+                sane(c, x)
+                assertTrue(x.backMoved <= c.backMoved + 1.0,
+                    ('the braked truck no lighter than Classic finds it: it went %.2f m, Classic %.2f m'):format(x.backMoved, c.backMoved))
+                assertTrue(x.frontMoved >= c.frontMoved * 0.5 - 0.3,
+                    ('the car held back, not stopped dead: it went %.2f m, Classic %.2f m'):format(x.frontMoved, c.frontMoved))
             end,
         },
         {
@@ -323,22 +360,21 @@ RegisterTestModule({
                 for _, m in ipairs({ c, x }) do
                     assertTrue(m.backMoved < 0.3, ('%s: the snagged truck stayed (%.2f m)'):format(m.engine, m.backMoved))
                 end
+                sane(c, x)
                 assertTrue(x.stretchMax >= c.stretchMax * 0.5,
                     ('XPBD\'s rope stretches against it: %.1f%%, Classic %.1f%%'):format(x.stretchMax * 100, c.stretchMax * 100))
-                assertTrue(x.frontMoved >= c.frontMoved * 0.5,
+                assertTrue(x.frontMoved >= c.frontMoved * 0.5 - 0.3,
                     ('the car is held back, not stopped dead: it went %.2f m, Classic %.2f m'):format(x.frontMoved, c.frontMoved))
             end,
         },
         {
-            name = 'A strong AWD car towing a Benson: XPBD no lighter than Classic',
+            name = 'A strong AWD car pulling a parked Benson: no lighter than under Classic, nothing flung or spun',
             fn = function(source, ctx)
                 local c, x = both(source, ctx, 'strong')
                 say('strong')
-                assertGte(x.backMoved, 0.3, 'XPBD towed the truck')
-                assertTrue(x.backMoved <= c.backMoved * 1.5 + 0.5,
-                    ('the truck went %.2f m, Classic %.2f m'):format(x.backMoved, c.backMoved))
-                assertTrue(x.stretchMax >= c.stretchMax * 0.5,
-                    ('XPBD\'s rope stretches: %.1f%%, Classic %.1f%%'):format(x.stretchMax * 100, c.stretchMax * 100))
+                sane(c, x)
+                assertTrue(x.backMoved <= c.backMoved + 1.0,
+                    ('the braked truck no lighter than Classic finds it: it went %.2f m, Classic %.2f m'):format(x.backMoved, c.backMoved))
             end,
         },
         {

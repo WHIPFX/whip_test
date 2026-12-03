@@ -139,7 +139,7 @@ ASK.ropeRun = function(a)
         frames = 0, time = 0.0,
         stretchMax = -1.0, stretchSum = 0.0, tensionMax = 0.0, tensionSum = 0.0,   -- (a slack rope's stretch is below 0)
         nodeSpeedSum = 0.0, nodeSpeedMax = 0.0, restFrames = 0, frontSpeedMax = 0.0, backSpeedMax = 0.0,
-        frontRock = 0.0, backRock = 0.0,
+        frontRock = 0.0, backRock = 0.0, pullMax = 0.0, pullSum = 0.0, frontSpinMax = 0.0, backSpinMax = 0.0,
     }
     local series = {}
     local last = nil
@@ -156,6 +156,10 @@ ASK.ropeRun = function(a)
         if bs > m.backSpeedMax then m.backSpeedMax = bs end
         m.frontRock = m.frontRock + (fv.x * fv.x + fv.y * fv.y + fv.z * fv.z)
         m.backRock = m.backRock + (bv.x * bv.x + bv.y * bv.y + bv.z * bv.z)
+        -- How fast each car turns about its upright (a car spun out by the rope)
+        local fr, br = GetEntityRotationVelocity(front), GetEntityRotationVelocity(back)
+        if math.abs(fr.z) > m.frontSpinMax then m.frontSpinMax = math.abs(fr.z) end
+        if math.abs(br.z) > m.backSpinMax then m.backSpinMax = math.abs(br.z) end
         if s then
             last = s
             local pull = math.max(s.origin or 0.0, s.tail or 0.0)
@@ -163,6 +167,10 @@ ASK.ropeRun = function(a)
             if s.stretch > m.stretchMax then m.stretchMax = s.stretch end
             m.tensionSum = m.tensionSum + pull
             if pull > m.tensionMax then m.tensionMax = pull end
+            -- What the cars are really pulled with (both engines' own figure for it)
+            local given = math.max(s.originPull or s.origin or 0.0, s.tailPull or s.tail or 0.0)
+            m.pullSum = m.pullSum + given
+            if given > m.pullMax then m.pullMax = given end
             m.nodeSpeedSum = m.nodeSpeedSum + s.nodeSpeed
             if s.nodeSpeed > m.nodeSpeedMax then m.nodeSpeedMax = s.nodeSpeed end
             if s.resting then m.restFrames = m.restFrames + 1 end
@@ -179,6 +187,8 @@ ASK.ropeRun = function(a)
                 bs = math.floor(bs * 100 + 0.5) / 100,
                 st = s and math.floor(s.stretch * 1000 + 0.5) / 1000 or false,
                 n = s and math.floor(math.max(s.origin or 0.0, s.tail or 0.0) + 0.5) or false,
+                pull = s and math.floor(math.max(s.originPull or 0.0, s.tailPull or 0.0) + 0.5) or false,
+                spin = math.floor(math.abs(GetEntityRotationVelocity(front).z) * 100 + 0.5) / 100,
                 ns = s and math.floor(s.nodeSpeed * 100 + 0.5) / 100 or false,
                 rest = s and s.resting or false,
             }
@@ -211,6 +221,10 @@ ASK.ropeRun = function(a)
         stretchMean = m.stretchSum / n,
         tensionMax = m.tensionMax,
         tensionMean = m.tensionSum / n,
+        pullMax = m.pullMax,
+        pullMean = m.pullSum / n,
+        frontSpinMax = m.frontSpinMax,
+        backSpinMax = m.backSpinMax,
         nodeSpeedMean = m.nodeSpeedSum / n,
         nodeSpeedMax = m.nodeSpeedMax,
         restShare = m.restFrames / n,

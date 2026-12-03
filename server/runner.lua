@@ -2286,8 +2286,9 @@ exports('IsRunning', function() return running or enduranceRunning end)
 ---@param sectionId string|nil  'all' or nil for the full suite, else a shared/sections.lua id
 ---@return boolean started, string|nil why
 exports('StartTestRun', function(source, sectionId)
-    source = tonumber(source)
-    if not source or source <= 0 or not GetPlayerName(source) then return false, 'No such player.' end
+    source = math.tointeger(tonumber(source))
+    -- 1-65535 only: FiveM's Enhanced server throws from GetPlayerName for any other id.
+    if not source or source <= 0 or source > 65535 or not GetPlayerName(source) then return false, 'No such player.' end
     if not devAllowed(source) then return false, 'The tester needs whip.devtools with developer mode on (/w).' end
     if sectionId == 'all' then sectionId = nil end
     if sectionId ~= nil and not (type(sectionId) == 'string' and TestSectionById(sectionId)) then

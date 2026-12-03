@@ -709,6 +709,25 @@ end
 --- held: x, y, z, heading }, view (where the tester is held meanwhile), cam (the still camera: x, y, z, tx, ty, tz,
 --- fov), lowerZ (the stretched rope's height), engine, settle, seconds, home }. Once both ropes are here in the engine
 --- asked for, the upper one tied to both cars, and the stretched one settled straight: the cars let go.
+--- The catch's two cars held where they go (frozen, this game's), and the tester at the camera, BEFORE either rope is
+--- made (the server asks this, then makes the ropes): a car made in the air falls from the moment it is, and a rope tied
+--- to two cars already below the stretched one was laid out under it, and lifted back up hooked under it (in game, 3
+--- Dec: it fell away at once). a = { cars, at, view, cam, home }. { owned = { one, two } }, or { error }.
+ASK.ropeHoldCars = function(a)
+    holdTester(a.view)
+    camOn(a.cam)
+    local cars = {}
+    for i = 1, 2 do
+        local e = waitFor(function() local x = entityOfNet(a.cars[i]) return x ~= 0 and yes(DoesEntityExist(x)) and x or nil end, 15000)
+        if not e then putDown(a.home) return { error = ('car %d never reached this game'):format(i) } end
+        cars[i] = e
+    end
+    local owned = { one = own(cars[1]), two = own(cars[2]) }
+    for i = 1, 2 do holdAt(cars[i], a.at[i]) end
+    Wait(PAUSE_MS)
+    return { owned = owned }
+end
+
 ASK.ropeCatch = function(a)
     holdTester(a.view)
     camOn(a.cam)
@@ -735,6 +754,18 @@ ASK.ropeCatch = function(a)
     -- The stretched rope settles straight, the other hangs between its cars
     Wait(math.floor((tonumber(a.settle) or 2.0) * 1000))
 
+    -- The cars' rope over the stretched one, not hooked under it (nor resting on it yet)
+    local u = ropeState(a.upper)
+    local middle = u and exports.whip_rope:GetRopeNode(a.upper, math.floor(u.nodes / 2) + 1)
+    local lowerZ = tonumber(a.lowerZ) or 0.0
+    if type(middle) ~= 'table' or middle.z < lowerZ + 0.2 or (u and u.onOtherRope) then
+        for i = 1, 2 do FreezeEntityPosition(cars[i], true) end
+        putDown(a.home)
+        return { error = ('the cars\' rope did not start over the stretched one (its middle %s m above it%s)'):format(
+            type(middle) == 'table' and ('%.2f'):format(middle.z - lowerZ) or '?', u and u.onOtherRope and ', resting on it' or '') }
+    end
+    local startAbove = middle.z - lowerZ
+
     local done, m = pcall(measureCatch, a, cars)
     -- Whatever happened: the cars held where they are (nothing falls onto the field), the tester down
     for i = 1, 2 do
@@ -746,5 +777,6 @@ ASK.ropeCatch = function(a)
     putDown(a.home)
     if not done then return { error = 'the run failed: ' .. tostring(m) } end
     m.owned = owned
+    m.startAbove = startAbove
     return m
 end

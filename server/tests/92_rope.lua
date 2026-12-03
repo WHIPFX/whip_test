@@ -318,6 +318,14 @@ local function runCatch(source, ctx, id, engine)
     Wait(PAUSE_MS)
     local vid2, net2 = vehicleAt(source, ctx, sc.car, at2, 'R')
     Wait(PAUSE_MS)
+    -- Both cars held where they go before either rope is made (made in the air, they fall from the moment they are)
+    local held, heldCame = DK.ask(source, 'ropeHoldCars', { cars = { net1, net2 }, at = { at1, at2 }, view = view, cam = cam,
+        home = homeSpot() }, 40000)
+    if not (heldCame and type(held) == 'table' and not held.error) then
+        exports.whip_core:DespawnVehicle(vid1)
+        exports.whip_core:DespawnVehicle(vid2)
+        assertTrue(false, 'the tester\'s game held both cars up (' .. tostring(held and held.error) .. ')')
+    end
     local lower, lwhy = exports.whip_rope:CreateRope({
         origin = { type = 'fixed', pos = p1 }, tail = { type = 'fixed', pos = p2 },
         length = sc.length, player = source, kind = 'whip_test', locked = true,

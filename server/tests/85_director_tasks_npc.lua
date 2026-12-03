@@ -321,19 +321,21 @@ RegisterTestModule({
             end,
         },
         {
-            name = 'Could not: Start Tasks before its NPC is made',
+            -- Start Tasks reached first (Then 1), its NPC's Spawn card beside it (Then 2): it waits for the NPC to be
+            -- made (up to 30 s), then plays its list.
+            name = 'Start Tasks before its NPC is made waits for the Spawn card beside it, then plays',
             fn = function(source)
                 local it = npcAt('it', 8, 0)
                 it.def.tasks = { list = { { k = 'w', t = 'wait', sec = 1 } } }
                 local r = DK.run(source, DK.doc({
                     world = { it },
                     nodes = { N('start', 'scenario.started'), N('seq', 'flow.sequence'), N('ts', 'tasks.start', { things = { 'it' } }),
-                              N('make', 'npc.spawn', { npcs = { 'it' }, tasks = false }), N('could', 'scenario.succeed', { reason = 'could not' }),
-                              N('did', 'scenario.fail', { reason = 'it played' }) },
+                              N('make', 'npc.spawn', { npcs = { 'it' }, tasks = false }), N('did', 'scenario.succeed', { reason = 'it played' }),
+                              N('could', 'scenario.fail', { reason = 'could not' }) },
                     links = { { 'start', 'out', 'seq' }, { 'seq', 'then1', 'ts' }, { 'seq', 'then2', 'make' }, { 'ts', 'failed', 'could' },
                               { 'ts', 'done', 'did' } },
                 }))
-                assertEqual(r.reason, 'could not', 'Could not (' .. DK.how(r) .. ')')
+                assertEqual(r.reason, 'it played', 'it waited and played (' .. DK.how(r) .. ')')
             end,
         },
     },

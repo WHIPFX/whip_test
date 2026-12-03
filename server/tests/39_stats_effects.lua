@@ -362,7 +362,8 @@ RegisterTestModule({
                 _listen.on = false
                 assertNotNil(first, 'the listener was called without anything changing')
                 assertEqual(first and first.value, 33, 'with the current value')
-                assertNil(first and first.old, 'and no old value')
+                -- No old value: `false` to a listener in another resource (a nil there would lose the reason).
+                assertFalse(first and first.old, 'and no old value')
             end,
         },
         {

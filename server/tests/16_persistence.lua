@@ -188,10 +188,10 @@ RegisterTestModule({
             name = 'CreateGroundItem persists to ground_items table',
             fn = function(source, ctx)
                 -- The insert is synchronous (ground.lua), so there is nothing to flush first.
-                local gItem, err = exports.whip_core:CreateGroundItem(
-                    '_test_persist', 3, { origin = 'test' },
-                    100.0, 200.0, 30.0, 0.0, ctx.charId
-                )
+                local gItem, err = exports.whip_core:CreateGroundItem({
+                    item = '_test_persist', amount = 3, metadata = { origin = 'test' },
+                    coords = vector3(100.0, 200.0, 30.0), heading = 0.0, createdBy = ctx.charId,
+                })
                 assertOk(gItem, err, 'CreateGroundItem')
                 ctx._groundId = gItem.id
 

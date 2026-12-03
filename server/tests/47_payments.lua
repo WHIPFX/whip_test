@@ -176,7 +176,7 @@ RegisterTestModule({
             name = 'A currency item is charged, and refunded, in that item',
             fn = function(source, ctx)
                 RemoveAllOf(source, COIN)
-                assertTrue(exports.whip_core:AddItem(source, COIN, 10, nil, '_t47 coins') ~= false, 'ten coins')
+                assertTrue(exports.whip_core:AddItem(source, COIN, 10, false, '_t47 coins') ~= false, 'ten coins')
 
                 local receipt, err = exports.whip_core:ChargePlayer(source, 4, { method = 'cash', currency = COIN })
                 assertNotNil(receipt, 'charged in coins: ' .. tostring(err))
@@ -261,7 +261,7 @@ RegisterTestModule({
                 assertType(r, 'table', 'an item currency (' .. tostring(why) .. ')')
                 local coins = exports.whip_core:GetItemCount(source, COIN) or 0
                 assertEqual(coins, coins0 + 3, 'paid as that item')
-                if coins > 0 then exports.whip_core:RemoveItem(source, COIN, coins, nil, { reason = '_t47 coins back' }) end
+                if coins > 0 then exports.whip_core:RemoveItem(source, COIN, coins, false, { reason = '_t47 coins back' }) end
 
                 local cases = {
                     { who = source, amount = -1,  opts = nil,                                  why = 'whole number' },

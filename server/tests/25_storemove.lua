@@ -77,7 +77,7 @@ end
 local function claimAccessory(source)
     local free
     for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-        if not def.accepts and (not free or slot < free) then free = slot end
+        if AccessoryTakesAnything(def) and (not free or slot < free) then free = slot end
     end
 
     assertNotNil(free,
@@ -241,8 +241,10 @@ RegisterTestModule({
                 -- bandages): seeding a phone into the phone slot could wake whip_phone.
                 local typed, accepts
                 for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-                    if def.accepts and (not typed or def.accepts == 'bandage') then
-                        typed, accepts = slot, def.accepts
+                    -- (`accepts` is a list of items: the slot's own item is one of them.)
+                    if def.accepts and (not typed or AccessoryAccepts(def, 'bandage')) then
+                        typed = slot
+                        accepts = AccessoryAccepts(def, 'bandage') and 'bandage' or def.accepts[1]
                         if accepts == 'bandage' then break end
                     end
                 end

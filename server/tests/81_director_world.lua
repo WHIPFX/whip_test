@@ -121,7 +121,8 @@ RegisterTestModule({
                 assertNotNil(DK.waiting(r.runId, 'hold', 5000), 'shown')
                 local q = { model = model, at = at, radius = 2.0 }
                 assertNotNil(seen(source, q, 10000), 'the tester\'s game has it there')
-                DK.steer(r.runId, 'take', 'hold', 'done')
+                local ok, why = DK.steer(r.runId, 'take', 'hold', 'done')
+                assertTrue(ok, 'Take (' .. tostring(why) .. ')')
                 assertNotNil(DK.waiting(r.runId, 'after', 5000), 'hidden')
                 local away = waitFor(function()
                     local o = DK.look(source, q)
@@ -190,7 +191,9 @@ RegisterTestModule({
                 ctx.runId = r.runId
                 local net = madeNet(r.runId, 'guy')
                 assertNotNil(net, 'made')
-                DK.steer(r.runId, 'take', 'hold', 'done')
+                assertNotNil(DK.waiting(r.runId, 'hold', 5000), 'the Wait waits')
+                local ok, why = DK.steer(r.runId, 'take', 'hold', 'done')
+                assertTrue(ok, 'Take (' .. tostring(why) .. ')')
                 assertNotNil(DK.waiting(r.runId, 'after', 10000), 'Remove went on')
                 assertTrue(gone(net), 'the NPC is gone while the run still goes')
                 assertEqual(DK.result(r.runId).status, 'running', 'the run itself goes on')

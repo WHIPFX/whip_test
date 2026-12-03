@@ -305,16 +305,16 @@ RegisterTestModule({
                 assertTrue(exports.whip_core:FlushActivityLog(), 'earlier rows out before clearing')
                 clearLogs()
 
-                local where, err = exports.whip_core:AddItem(source, ITEM, 2, nil, 'quest reward')
+                local where, err = exports.whip_core:AddItem(source, ITEM, 2, false, 'quest reward')
                 assertEqual(where, 'inventory', 'AddItem put it in the pockets: ' .. tostring(err))
                 -- RemoveItem's fourth argument is metadata, as AddItem's, and the reason is in opts (14 Nov 2026).
                 -- A reason where the metadata goes is the old shape: refused, saying so, and nothing taken.
                 local old, oldWhy = exports.whip_core:RemoveItem(source, ITEM, 1, 'used up')
                 assertFalse(old, 'a reason where the metadata goes is refused')
-                assertEqual(oldWhy, 'metadata is a table or nil: the reason goes in opts (RemoveItem(source, item, amount, nil, { reason = ... }))',
+                assertEqual(oldWhy, 'metadata is a table, or false for any stack: the reason goes in opts (RemoveItem(source, item, amount, false, { reason = ... }))',
                     'and says where the reason goes')
                 assertEqual(exports.whip_core:GetItemCount(source, ITEM), 2, 'nothing was taken')
-                assertTrue(exports.whip_core:RemoveItem(source, ITEM, 1, nil, { reason = 'used up' }), 'RemoveItem accepted')
+                assertTrue(exports.whip_core:RemoveItem(source, ITEM, 1, false, { reason = 'used up' }), 'RemoveItem accepted')
                 local found = exports.whip_core:FindItem(source, ITEM)
                 assertNotNil(found, 'one left to take from its slot')
                 -- StoreTake from the slot FindItem names (09-24: RemoveItemFromSlot was removed, and

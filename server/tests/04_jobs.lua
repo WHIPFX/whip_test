@@ -410,7 +410,7 @@ RegisterTestModule({
                 local fired, fErr = exports.whip_core:FirePlayer({ charId = ghost }, '_test_job', { by = source })
                 assertOk(fired, fErr, 'and fires below them')
 
-                local nobody, nobodyErr = exports.whip_core:HirePlayer({ charId = ghost }, '_test_job', nil, { by = 65000 })
+                local nobody, nobodyErr = exports.whip_core:HirePlayer({ charId = ghost }, '_test_job', false, { by = 65000 })
                 assertFalse(nobody, 'a `by` naming nobody is refused')
                 assertType(nobodyErr, 'string', 'with a reason')
             end,

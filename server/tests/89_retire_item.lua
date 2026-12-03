@@ -55,7 +55,7 @@ RegisterTestModule({
         {
             name = 'RetireItem takes it from the pockets, an open stash and a bag in it, logged',
             fn = function(source, ctx)
-                local where, err = exports.whip_core:AddItem(source, ITEM, 2, nil, { noDrop = true })
+                local where, err = exports.whip_core:AddItem(source, ITEM, 2, false, { noDrop = true })
                 assertOk(where, err, 'two in the pockets')
 
                 ctx.openId = makeStash(source, '_test_retire_open')
@@ -104,7 +104,7 @@ RegisterTestModule({
         {
             name = 'The definition is gone, and RegisterItem refuses the name',
             fn = function(source)
-                local where = exports.whip_core:AddItem(source, ITEM, 1, nil, { noDrop = true })
+                local where = exports.whip_core:AddItem(source, ITEM, 1, false, { noDrop = true })
                 assertFalse(where, 'nothing can make a new one')
                 local ok, err = exports.whip_core:RegisterItem(ITEM, fixtureDef())
                 assertFalse(ok, 'RegisterItem refused')

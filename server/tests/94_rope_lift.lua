@@ -5,12 +5,15 @@
 -- One card on /test (shared/sections.lua): Rope lift (/test ropelift). Needs a second player in the game.
 --
 -- The tester flies a Cargobob 5; the second player rides at the Caracara's gun; four ropes run from the chopper's
--- belly to the truck's four corners. The chopper is flown along a fixed path by the tester's game: hover, climb 30 m
--- with the truck, speed up to 20 m/s, cruise, brake hard to a stop, hover. FLOWN BY FORCE: pushed toward the path
--- every frame with no more than a heavy-lift chopper has to spare (1 g up), so the ropes' pull on it acts as in real
--- flight and a rope that pulls too hard drags it off its path. (The first version set its speed every frame, which
--- undid the ropes' pull on it, and the bug never showed.) Run in each of whip_rope's engines (Classic and XPBD), or
--- once on a whip_rope with one (main), so the branches can be put side by side.
+-- belly to the truck's four corners, the chopper held over the truck while it is all set up. FLY says how it is flown:
+--   'manual' (now)  the TESTER FLIES IT: a countdown on their screen, then it is let go as GTA flies it (its engine
+--                   running, its own weight) and MANUAL_S are recorded. The run only watches.
+--   'force'         along a fixed path (hover, climb 30 m with the truck, 20 m/s, a hard stop, hover), pushed toward
+--                   it every frame with no more than a heavy-lift chopper has to spare (1 g up), so the ropes' pull on
+--                   it acts as in real flight.
+--   'rails'         along the path, its speed set every frame (the first version: it undid the ropes' pull on it).
+-- Run in each of whip_rope's engines (Classic and XPBD), or once on a whip_rope with one (main), so the branches can be
+-- put side by side.
 --
 -- BOTH games record every frame what they see (client/rope_lift_kit.lua): the chopper and the truck, which game owns
 -- each, how close the truck comes to the chopper's belly and how fast it rises toward it, how far the chopper was
@@ -44,13 +47,23 @@ local NEAR_BELLY = 3.0        -- m: the truck's middle this close to the chopper
 local UNDER_BELLY = -1.0      -- m: and its middle never higher than this under the belly
 local CARRIED = 10.0          -- m: the truck was lifted at least this high (it climbs 30 m with the chopper)
 local SINK_MOST = 4.0         -- m: the ropes drag the chopper no further than this under its path (it has 1 g to spare)
-local FLY = 'force'           -- how the chopper is flown ('force'; 'rails' sets its speed every frame, as at first)
+-- How the chopper is flown: 'manual' (the tester flies it, MANUAL_S recorded after a countdown; the run only watched),
+-- 'force' (pushed along PATH with 1 g to spare), 'rails' (its speed set every frame along PATH, as at first)
+local FLY = 'manual'
+local MANUAL_S = 15.0
+local COUNTDOWN_S = 3.0       -- (client/rope_lift_kit.lua's: before a manual flight, the tester is told this long)
 
 local PAUSE_MS = 200
 local AFTER_RUN_MS = 400
 
 -- [key] = a run (this session's); merged into RESULTS_FILE's at the end
 local runs = {}
+
+--- A run's key in RESULTS_FILE: the engine ('main' for main's one), and ' manual' when the tester flew it (each flight
+--- of their own differs, so kept apart from the scripted ones).
+local function keyOf(engine)
+    return FLY == 'manual' and (engine .. ' manual') or engine
+end
 
 -- ============================================
 -- Helpers
@@ -162,7 +175,7 @@ local function massLine(v)
 end
 
 local function say(m)
-    print(('[whip_test] rope lift, %s (whip_rope %s, %s, flown by %s): pings pilot %s ms, gunner %s ms; gunner in seat %s%s; %s'):format(
+    print(('[whip_test] rope lift, %s (whip_rope %s, %s, flown: %s): pings pilot %s ms, gunner %s ms; gunner in seat %s%s; %s'):format(
         m.key, tostring(m.whipRope), m.branch, tostring(m.fly), tostring(m.pings.after.pilot), tostring(m.pings.after.gunner),
         tostring(m.seat.seat), m.seat.turret and ' (the gun)' or ' (no gun seat found)', massLine(m.pilot)))
     print('[whip_test]   pilot\'s game:  ' .. viewLine(m.pilot))
@@ -187,8 +200,9 @@ local function save()
     local data = loadSaved()
     for key, m in pairs(runs) do data.runs[key] = m end
     data.at = os.date('%Y-%m-%d %H:%M:%S')
-    data.about = 'A Cargobob 5 lifting a Caracara on four ropes, flown along a fixed path, a second player at its gun: '
-        .. 'what each game saw, every 0.1 s (server/tests/94_rope_lift.lua)'
+    data.about = 'A Cargobob 5 lifting a Caracara on four ropes, a second player at its gun, flown by the tester '
+        .. '(the keys ending "manual") or along a fixed path (the others): what each game saw, every 0.1 s '
+        .. '(server/tests/94_rope_lift.lua)'
     data.path = PATH
     local ok, text = pcall(json.encode, data, { indent = true })
     if not ok then text = json.encode(data) end
@@ -244,16 +258,19 @@ local function run(pilot, ctx, key, engine)
     end
     Wait(PAUSE_MS)
 
+    local manual = FLY == 'manual'
+    local seconds = manual and MANUAL_S or FLIGHT_S
+    local before_s = SETTLE_S + (manual and COUNTDOWN_S or 0.0)   -- from the ropes being there to the flight
     local args = { heli = hnet, truck = tnet, ropes = ids, start = lay.heli, bellyZ = lay.bellyZ, path = PATH,
-                   seconds = FLIGHT_S, settle = SETTLE_S, hasState = ctx.hasState, engine = engine, seat = seat.seat, fly = FLY }
+                   seconds = seconds, settle = SETTLE_S, hasState = ctx.hasState, engine = engine, seat = seat.seat, fly = FLY }
     local before = { pilot = GetPlayerPing(pilot), gunner = GetPlayerPing(gunner) }
-    local timeout = math.floor((SETTLE_S + FLIGHT_S + 45) * 1000)
+    local timeout = math.floor((before_s + seconds + 45) * 1000)
     -- The gunner's game watches (from when the ropes are there, a little longer than the flight); the pilot's flies
     local watch = { done = false }
     CreateThread(function()
         local gargs = {}
         for k, v in pairs(args) do gargs[k] = v end
-        gargs.seconds = SETTLE_S + FLIGHT_S + 1.0
+        gargs.seconds = before_s + seconds + 1.0
         watch.result, watch.came = DK.ask(gunner, 'ropeLiftWatch', gargs, timeout)
         watch.done = true
     end)
@@ -291,10 +308,19 @@ local function run(pilot, ctx, key, engine)
 end
 
 --- The checks on a run: the truck carried, never into the chopper, as the game that moved it most saw it; the
---- chopper never dragged far off its path (the pilot's game flies it).
+--- chopper never dragged far off its path (the pilot's game flies it). Flown by the tester, only the second: how high
+--- the truck went and where the chopper went are theirs.
 local function check(m)
     local mover, who = m.pilot, 'the pilot\'s game'
     if (m.gunner.truckMineShare or 0) > (m.pilot.truckMineShare or 0) then mover, who = m.gunner, 'the gunner\'s game' end
+    if m.fly == 'manual' then
+        assertTrue(not mover.hitAt and (mover.closest or 0) >= NEAR_BELLY and (mover.highest or 0) <= UNDER_BELLY,
+            ('%s: the truck never flew up into the chopper (as %s saw it, which moved it %.0f%% of the time: closest %.2f m to the belly, its middle at most %.2f m under it, rising toward it at up to %.2f m/s%s; the truck felt up to %.1f kN, it weighs %.1f kN)'):format(
+                m.key, who, (mover.truckMineShare or 0) * 100, mover.closest or 0, -(mover.highest or 0), mover.fastestUp or 0,
+                mover.hitAt and (', hit at ' .. tostring(mover.hitAt.t) .. ' s') or '', (mover.feltUpMax or 0) / 1000,
+                (mover.weightTruck or 0) / 1000))
+        return
+    end
     -- (the chopper first: dragged down onto the truck, it is what a pilot sees as the truck flying up into it)
     if m.fly == 'force' then
         assertTrue((m.pilot.sinkMax or 0) <= SINK_MOST,
@@ -354,24 +380,24 @@ RegisterTestModule({
 
     tests = {
         {
-            name = 'Classic: a Cargobob lifting a Caracara on four ropes, a player at its gun: the truck is carried and never flies up into the chopper',
+            name = 'Classic: you fly a Cargobob lifting a Caracara on four ropes (15 s, a player at its gun): the truck never flies up into the chopper',
             fn = function(source, ctx)
                 if not ctx.hasState then skip('this whip_rope has one engine (main): its own test is below') end
-                check(run(source, ctx, 'classic', 'classic'))
+                check(run(source, ctx, keyOf('classic'), 'classic'))
             end,
         },
         {
-            name = 'XPBD: a Cargobob lifting a Caracara on four ropes, a player at its gun: the truck is carried and never flies up into the chopper',
+            name = 'XPBD: you fly a Cargobob lifting a Caracara on four ropes (15 s, a player at its gun): the truck never flies up into the chopper',
             fn = function(source, ctx)
                 if not ctx.hasState then skip('this whip_rope has one engine (main): its own test is below') end
-                check(run(source, ctx, 'xpbd', 'xpbd'))
+                check(run(source, ctx, keyOf('xpbd'), 'xpbd'))
             end,
         },
         {
-            name = 'main (one engine): a Cargobob lifting a Caracara on four ropes, a player at its gun: the truck is carried and never flies up into the chopper',
+            name = 'main (one engine): you fly a Cargobob lifting a Caracara on four ropes (15 s, a player at its gun): the truck never flies up into the chopper',
             fn = function(source, ctx)
                 if ctx.hasState then skip('this whip_rope has two engines: Classic and XPBD are above') end
-                check(run(source, ctx, 'main', nil))
+                check(run(source, ctx, keyOf('main'), nil))
             end,
         },
         {
@@ -380,11 +406,11 @@ RegisterTestModule({
                 local all = loadSaved().runs
                 for key, m in pairs(runs) do all[key] = m end
                 local any = false
-                for _, key in ipairs({ 'main', 'classic', 'xpbd' }) do
+                for _, key in ipairs({ 'main', 'classic', 'xpbd', 'main manual', 'classic manual', 'xpbd manual' }) do
                     local m = all[key]
                     if type(m) == 'table' then
                         any = true
-                        print(('[whip_test] rope lift, %s, run %s, flown by %s; %s:'):format(key, tostring(m.at),
+                        print(('[whip_test] rope lift, %s, run %s, flown: %s; %s:'):format(key, tostring(m.at),
                             tostring(m.fly or 'rails'), massLine(m.pilot)))
                         print('[whip_test]   pilot\'s game:  ' .. viewLine(m.pilot))
                         print('[whip_test]   gunner\'s game: ' .. viewLine(m.gunner))

@@ -16,6 +16,12 @@ local ASK = DirectorKitAsk
 local PAUSE_MS = 200      -- a moment for what was just made or done to settle before the next thing
 local SAMPLE_S = 0.1      -- a line of the run's story every tenth of a second
 local NEAR_BELLY = 3.0    -- m: the truck's middle this close to the chopper's belly is a hit
+local COUNTDOWN_S = 3     -- s: flown by the tester, they are told this long before the chopper is let go
+
+--- A line on this player's screen (whip_core's notifications).
+local function notify(text, ms)
+    pcall(function() exports.whip_core:Notify(text, 'info', ms or 3000) end)
+end
 
 --- A yes or no read, as true or false: some natives answer 1 and 0. nil stays nil.
 local function yes(v)
@@ -337,13 +343,19 @@ local function recorder(a, heli, truck)
                 end
             end
             win = { t = t, tv = tv, hv = hv, cmd = vector3(0.0, 0.0, 0.0), cmdT = 0.0 }
+            -- The pilot's hands on the chopper (the pilot's game): throttle, pitch, roll, yaw (-1..1)
+            local ctl = false
+            if a.pilot and GetHeliThrottleControl then
+                ctl = { r2(GetHeliThrottleControl(heli)), r2(GetHeliPitchControl(heli)), r2(GetHeliRollControl(heli)),
+                        r2(GetHeliYawControl(heli)) }
+            end
             local rot = GetEntityRotation(truck, 2)
             rec.series[#rec.series + 1] = {
                 t = r2(t), nt = GetNetworkTimeAccurate(),
                 hp = v3(hp - start), hv = v3(hv), tp = v3(tp - start), tv = v3(tv), rot = { r2(rot.x), r2(rot.y) },
                 d = r2(d), up = r2(up), own = mineT and 1 or 0, hown = mineH and 1 or 0, lift = r2(lift),
                 fps = fdt > 0 and math.floor(1.0 / fdt + 0.5) or 0, ropes = ropes,
-                felt = felt, ah = ah, cmd = cmd, sink = sink and r2(sink) or false, off = off and r2(off) or false,
+                felt = felt, ah = ah, cmd = cmd, sink = sink and r2(sink) or false, off = off and r2(off) or false, ctl = ctl,
             }
         end
     end
@@ -410,9 +422,10 @@ local I_MOST = 5.0            -- m·s: the most the "off by" is kept
 local IMPULSE_FELT = 0.5      -- (whip_rope's reckoning: a vehicle feels half of an impulse; the pull back onto the path
                               -- makes up any error in it)
 
---- The tester's game: the run, flying the chopper. a = { heli, truck (netIds), ropes, start, bellyZ, path, seconds,
---- settle, hasState, engine }. The chopper's speed is set every frame (no gravity), the path it should be on kept by
---- a gentle pull back to it; the truck left to the ropes.
+--- The tester's game: the run. a = { heli, truck (netIds), ropes, start, bellyZ, path, seconds, settle, hasState,
+--- engine, fly }. fly = 'manual': the tester flies it (a countdown, then it is let go with its engine running and its
+--- own weight; the run only watched). 'force': pushed along the path with what a heavy-lift chopper has to spare.
+--- 'rails': its speed set every frame along the path. The truck is always left to the ropes.
 ASK.ropeLiftFly = function(a)
     local heli, truck = waitEntity(a.heli), waitEntity(a.truck)
     if not heli or not truck then return { error = 'the chopper or the truck is not on this game' } end
@@ -423,12 +436,28 @@ ASK.ropeLiftFly = function(a)
     local r = math.rad(heading)
     local fx, fy = -math.sin(r), math.cos(r)
     local at = vector3(a.start.x + 0.0, a.start.y + 0.0, a.start.z + 0.0)
-    FreezeEntityPosition(heli, false)
-    if SetVehicleGravity then SetVehicleGravity(heli, false) end
-    if SetEntityHasGravity then SetEntityHasGravity(heli, false) end
-    local rec = recorder({ heli = a.heli, ropes = a.ropes, start = a.start, bellyZ = a.bellyZ }, heli, truck)
     local seconds = tonumber(a.seconds) or 30.0
+    local manual = a.fly == 'manual'
     local byForce = a.fly == 'force'
+    if manual then
+        -- FLOWN BY THE TESTER: a countdown, then the chopper let go as GTA flies it (its engine running, its own
+        -- weight), and the run only watched
+        for left = COUNTDOWN_S, 1, -1 do
+            notify(('Rope lift: take the controls. The chopper is let go in %d'):format(left), 1000)
+            Wait(1000)
+        end
+        notify(('Fly it: recording %d s'):format(math.floor(seconds + 0.5)), 3000)
+        SetVehicleEngineOn(heli, true, true, false)
+        if SetHeliBladesFullSpeed then SetHeliBladesFullSpeed(heli) end
+        if SetVehicleGravity then SetVehicleGravity(heli, true) end
+        if SetEntityHasGravity then SetEntityHasGravity(heli, true) end
+        FreezeEntityPosition(heli, false)
+    else
+        FreezeEntityPosition(heli, false)
+        if SetVehicleGravity then SetVehicleGravity(heli, false) end
+        if SetEntityHasGravity then SetEntityHasGravity(heli, false) end
+    end
+    local rec = recorder({ heli = a.heli, ropes = a.ropes, start = a.start, bellyZ = a.bellyZ, pilot = true }, heli, truck)
     -- (Flown by force, the engine is off: GTA's rotor lifts a chopper by itself every frame, and with its weight left out
     -- that lift would be on top of what it has to spare. Off, only the flying and the ropes push it; the blades stand.)
     if byForce then SetVehicleEngineOn(heli, false, true, true) end
@@ -441,6 +470,11 @@ ASK.ropeLiftFly = function(a)
             local t = (GetGameTimer() - t0) / 1000.0
             if t >= seconds then break end
             local fdt = GetFrameTime()
+            if manual then
+                rec.step(t, fdt, nil)
+                Wait(0)
+                goto continue
+            end
             local va, vu, aa = legSpeeds(a.path, t)
             along, rise = along + va * fdt, rise + vu * fdt
             local want = at + vector3(fx * along, fy * along, rise)
@@ -470,12 +504,15 @@ ASK.ropeLiftFly = function(a)
             SetEntityRotation(heli, 0.0, 0.0, heading, 2, true)
             rec.step(t, fdt, { want = want, cmd = cmd })
             Wait(0)
+            ::continue::
         end
     end)
+    -- Held where it is now, whatever happened, so both players can be put down safely
     if yes(DoesEntityExist(heli)) then
         SetEntityVelocity(heli, 0.0, 0.0, 0.0)
         FreezeEntityPosition(heli, true)
     end
+    if manual then notify('Rope lift: recorded. Putting you both back on the field', 3000) end
     local out = rec.done()
     -- (when the flight began, in the seconds of what was heard: ropeLiftListen)
     out.startedAt = heard and r2((t0 - heard.t0) / 1000.0) or false

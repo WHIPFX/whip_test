@@ -85,6 +85,13 @@ TestSections = {
         },
     },
     {
+        id = 'ropelift', label = 'Rope lift (two players)', icon = '🚁',
+        desc = 'A Cargobob lifting a Caracara on four ropes, a second player at its gun',
+        modules = {
+            'Rope lift',
+        },
+    },
+    {
         id = 'money', label = 'Money & Shops', icon = '💰',
         desc = 'Bank accounts, who can use them, paying and refunds, shops and their stock',
         modules = {

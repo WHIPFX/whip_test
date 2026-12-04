@@ -42,6 +42,8 @@ client_scripts {
     'client/director_kit.lua',
     -- What the rope module (server/tests/92_rope.lua) asks this game: after the Director kit, whose asks it adds to.
     'client/rope_kit.lua',
+    -- What the two-player rope lift (server/tests/94_rope_lift.lua) asks the pilot's and the gunner's games
+    'client/rope_lift_kit.lua',
     'client/tests/*.lua',
     'client/loadtest.lua',
     -- The deliberate cheat: writes watched statebag keys the way a cheat menu would, so

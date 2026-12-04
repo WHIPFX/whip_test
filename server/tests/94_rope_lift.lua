@@ -12,7 +12,7 @@
 --                   it every frame with no more than a heavy-lift chopper has to spare (1 g up), so the ropes' pull on
 --                   it acts as in real flight.
 --   'rails'         along the path, its speed set every frame (the first version: it undid the ropes' pull on it).
--- Run in each of whip_rope's engines (Classic and XPBD), or once on a whip_rope with one (main), so the branches can be
+-- Run in each of whip_rope's engines (Classic, Verlet and XPBD), or once on a whip_rope with one (main), so the branches can be
 -- put side by side.
 --
 -- BOTH games record every frame what they see (client/rope_lift_kit.lua): the chopper and the truck, which game owns
@@ -294,7 +294,7 @@ local function run(pilot, ctx, key, engine)
     local m = {
         key = key, engine = engine or 'main', at = os.date('%Y-%m-%d %H:%M:%S'), fly = FLY,
         whipRope = GetResourceMetadata('whip_rope', 'version', 0) or '?',
-        branch = ctx.hasState and 'two engines (the refactor)' or 'one engine (main)',
+        branch = ctx.hasState and 'three engines (the refactor)' or 'one engine (main)',
         heli = HELI, truck = TRUCK, ropeLength = ROPE_LENGTH, truckNet = tnet, heliNet = hnet,
         pings = { before = before, after = after }, seat = seat, layout = lay,
         pilot = flownCame and flown or { error = 'the pilot\'s game never answered' },
@@ -389,6 +389,13 @@ RegisterTestModule({
             end,
         },
         {
+            name = 'Verlet: you fly a Cargobob lifting a Caracara on four ropes (15 s, a player at its gun): the truck never flies up into the chopper',
+            fn = function(source, ctx)
+                if not ctx.hasState then skip('this whip_rope has one engine (main): its own test is below') end
+                check(run(source, ctx, keyOf('verlet'), 'verlet'))
+            end,
+        },
+        {
             name = 'XPBD: you fly a Cargobob lifting a Caracara on four ropes (15 s, a player at its gun): the truck never flies up into the chopper',
             fn = function(source, ctx)
                 if not ctx.hasState then skip('this whip_rope has one engine (main): its own test is below') end
@@ -398,7 +405,7 @@ RegisterTestModule({
         {
             name = 'main (one engine): you fly a Cargobob lifting a Caracara on four ropes (15 s, a player at its gun): the truck never flies up into the chopper',
             fn = function(source, ctx)
-                if ctx.hasState then skip('this whip_rope has two engines: Classic and XPBD are above') end
+                if ctx.hasState then skip('this whip_rope has three engines: Classic, Verlet and XPBD are above') end
                 check(run(source, ctx, keyOf('main'), nil))
             end,
         },
@@ -408,7 +415,7 @@ RegisterTestModule({
                 local all = loadSaved().runs
                 for key, m in pairs(runs) do all[key] = m end
                 local any = false
-                for _, key in ipairs({ 'main', 'classic', 'xpbd', 'main manual', 'classic manual', 'xpbd manual' }) do
+                for _, key in ipairs({ 'main', 'classic', 'verlet', 'xpbd', 'main manual', 'classic manual', 'verlet manual', 'xpbd manual' }) do
                     local m = all[key]
                     if type(m) == 'table' then
                         any = true

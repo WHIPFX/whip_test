@@ -1,5 +1,5 @@
 -- ============================================
--- Rope benchmark and Rope logic — whip_rope's two rope engines, Classic and XPBD, in the real game
+-- Rope benchmark and Rope logic — whip_rope's three rope engines, Classic, Verlet and XPBD, in the real game
 -- ============================================
 --
 -- Two modules, each its own card on /test (shared/sections.lua):
@@ -7,12 +7,14 @@
 --   Rope logic     (/test ropelogic)  up in the air (below): a player hanging under a chopper, hovering and flying,
 --                                     and a rope between two falling cars caught by another: rope_logic_results.json
 --
--- Every scenario runs twice at the test field, once in each engine (whip_rope's Physics.Solver, changed on its
+-- Every scenario runs three times at the test field, once in each engine (whip_rope's Physics.Solver, changed on its
 -- settings page as an admin changes it, and put back after): two cars nose to tail, a rope from the front one's tail
 -- to the back one's nose, made with whip_rope's CreateRope; the tester at the wheel of the front one, throttle held,
 -- or standing aside. The tester's game reads the rope every frame (whip_rope's GetRopeState) and times whip_rope with
 -- whip_core's /whipcost sections (client/rope_kit.lua).
 --
+-- Classic is main's rope (whip_rope 1.0.2's own code); Verlet, the same kind of rope changed since, is measured and
+-- shown beside the other two, not checked.
 -- CLASSIC IS A REFERENCE, NOT THE TRUTH: it is a tuned model, and has faults of its own (a strong car stretches its
 -- rope to more than twice its length). The checks ask XPBD to do what Classic does where Classic is right (come to
 -- rest, leave a slack rope's car alone, tow a car, stretch under a snag, cost no more than half as much again), and
@@ -30,7 +32,9 @@
 -- Needs whip_rope with its GetRopeState export (and HangOnRope for the hangs), whip_core's settings page (a permanent
 -- admin), and room at the field.
 
-local ENGINES = { 'classic', 'xpbd' }
+-- whip_rope's three engines: Classic (main's rope, exactly: the reference), Verlet (the same kind of rope, changed
+-- since), XPBD (experimental). The checks hold XPBD to Classic; Verlet is measured and shown beside them.
+local ENGINES = { 'classic', 'verlet', 'xpbd' }
 local WEAK, STRONG, TRUCK = 'asea', 'sultan', 'benson'
 local HELI = 'maverick'
 local RESULTS_FILE = 'rope_results.json'           -- the benchmark's numbers
@@ -224,9 +228,11 @@ local function run(source, ctx, id, engine)
     return m
 end
 
---- Both engines on one scenario: classic, xpbd.
+--- Every engine on one scenario: classic, verlet, xpbd. Answers Classic's and XPBD's (Verlet's is kept in runs and shown).
 local function both(source, ctx, id)
-    return run(source, ctx, id, 'classic'), run(source, ctx, id, 'xpbd')
+    local c = run(source, ctx, id, 'classic')
+    run(source, ctx, id, 'verlet')
+    return c, run(source, ctx, id, 'xpbd')
 end
 
 --- A temporary vehicle of `model` at `at` (x, y, z, heading), on the server and then on the tester's game: its
@@ -508,7 +514,7 @@ end
 
 local function say(id)
     print(('[whip_test] rope: %s'):format(SCENARIOS[id].label))
-    for _, key in ipairs({ 'none', 'classic', 'xpbd' }) do
+    for _, key in ipairs({ 'none', 'classic', 'verlet', 'xpbd' }) do
         local m = runs[id] and runs[id][key]
         if m then
             print(('[whip_test]   %-7s %s'):format(key, line(m)))
@@ -623,7 +629,7 @@ end
 --- What each engine cost over `order`'s runs (whip_rope's whole frame, the mean of every run timed), and each run's:
 --- XPBD no more than half as much again as Classic.
 local function costOf(order, what)
-    local sum, count = { classic = 0.0, xpbd = 0.0 }, { classic = 0, xpbd = 0 }
+    local sum, count = { classic = 0.0, verlet = 0.0, xpbd = 0.0 }, { classic = 0, verlet = 0, xpbd = 0 }
     for _, id in ipairs(order) do
         for _, e in ipairs(ENGINES) do
             local m = runs[id] and runs[id][e]
@@ -632,12 +638,14 @@ local function costOf(order, what)
     end
     if count.classic == 0 or count.xpbd == 0 then skip('no run was timed (whip_core\'s /whipcost sections)') end
     local c, x = sum.classic / count.classic, sum.xpbd / count.xpbd
-    print(('[whip_test] rope: whip_rope a frame, the mean of %s: classic %.0f us, xpbd %.0f us (%.2f x)'):format(what, c, x,
-        x / math.max(c, 1)))
+    local v = count.verlet > 0 and sum.verlet / count.verlet or nil
+    print(('[whip_test] rope: whip_rope a frame, the mean of %s: classic %.0f us, verlet %s us, xpbd %.0f us (%.2f x classic)'):format(
+        what, c, v and ('%.0f'):format(v) or '-', x, x / math.max(c, 1)))
     for _, id in ipairs(order) do
-        local cm, xm = runs[id] and runs[id].classic, runs[id] and runs[id].xpbd
+        local cm, vm, xm = runs[id] and runs[id].classic, runs[id] and runs[id].verlet, runs[id] and runs[id].xpbd
         if cm and xm then
-            print(('[whip_test]   %-7s classic %6s us  xpbd %6s us'):format(id, tostring(round(cm.costUs, 0)), tostring(round(xm.costUs, 0))))
+            print(('[whip_test]   %-7s classic %6s us  verlet %6s us  xpbd %6s us'):format(id, tostring(round(cm.costUs, 0)),
+                vm and tostring(round(vm.costUs, 0)) or '-', tostring(round(xm.costUs, 0))))
         end
     end
     assertTrue(x <= c * 1.5 + 20, ('XPBD %.0f us a frame, Classic %.0f us'):format(x, c))
@@ -816,6 +824,7 @@ RegisterTestModule({
             name = 'A player hanging under a hovering chopper: in both engines the ragdoll holds on, and together',
             fn = function(source, ctx)
                 local c = runHang(source, ctx, 'hover', 'classic')
+                runHang(source, ctx, 'hover', 'verlet')
                 local x = runHang(source, ctx, 'hover', 'xpbd')
                 sayHang('hover')
                 for _, m in ipairs({ x, c }) do
@@ -831,6 +840,7 @@ RegisterTestModule({
             name = 'A player hanging under a chopper speeding up to 50 m/s: the ragdoll holds together in both engines',
             fn = function(source, ctx)
                 local c = runHang(source, ctx, 'flying', 'classic')
+                runHang(source, ctx, 'flying', 'verlet')
                 local x = runHang(source, ctx, 'flying', 'xpbd')
                 sayHang('flying')
                 -- (Known in game, 3 Dec: too fast and the ragdoll turns into a mess. Each line says the speed it starts at.)
@@ -868,6 +878,7 @@ RegisterTestModule({
             name = 'A car hanging from a rope tied to a point in the air: it hangs, and feels the pull the rope says it gives',
             fn = function(source, ctx)
                 local c = runHangCar(source, ctx, 'hangcar', 'classic')
+                runHangCar(source, ctx, 'hangcar', 'verlet')
                 local x = runHangCar(source, ctx, 'hangcar', 'xpbd')
                 sayHangCar('hangcar')
                 local L = SCENARIOS.hangcar.length
@@ -894,6 +905,7 @@ RegisterTestModule({
                     skip('Ropes take each other\'s weight is off in whip_rope\'s settings: no rope catches another in either engine')
                 end
                 local c = runCatch(source, ctx, 'catch', 'classic')
+                runCatch(source, ctx, 'catch', 'verlet')
                 local x = runCatch(source, ctx, 'catch', 'xpbd')
                 sayCatch('catch')
                 for _, m in ipairs({ x, c }) do

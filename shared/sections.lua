@@ -72,14 +72,14 @@ TestSections = {
     },
     {
         id = 'ropebench', label = 'Rope benchmark', icon = '🪢',
-        desc = 'whip_rope\'s Classic and XPBD engines on the same pulls in the real game: parked cars, a slack drive, towing and a snagged truck, and what each costs. Classic is the baseline',
+        desc = 'whip_rope\'s Classic, Verlet and XPBD engines on the same pulls: parked cars, a slack drive, towing, a snagged truck, and what each costs',
         modules = {
             'Rope benchmark',
         },
     },
     {
         id = 'ropelogic', label = 'Rope logic', icon = '🚁',
-        desc = 'whip_rope up in the air, in both engines: a player hanging under a hovering and a flying chopper, and a rope between two falling cars caught by a rope stretched across the sky',
+        desc = 'whip_rope up in the air, in all three engines: a player hanging under a hovering and a flying chopper, and a rope between two falling cars caught by a rope stretched across the sky',
         modules = {
             'Rope logic',
         },

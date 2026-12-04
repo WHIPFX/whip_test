@@ -5,20 +5,24 @@
 -- One card on /test (shared/sections.lua): Rope lift (/test ropelift). Needs a second player in the game.
 --
 -- The tester flies a Cargobob 5; the second player rides at the Caracara's gun; four ropes run from the chopper's
--- belly to the truck's four corners. The chopper is flown along a fixed path (its speed set every frame on the
--- tester's game, so every run flies the same): hover, climb 30 m with the truck, speed up to 20 m/s, cruise, brake
--- hard to a stop, hover. Run in each of whip_rope's engines (Classic and XPBD), or once on a whip_rope with one
--- (main), so the branches can be put side by side.
+-- belly to the truck's four corners. The chopper is flown along a fixed path by the tester's game: hover, climb 30 m
+-- with the truck, speed up to 20 m/s, cruise, brake hard to a stop, hover. FLOWN BY FORCE: pushed toward the path
+-- every frame with no more than a heavy-lift chopper has to spare (1 g up), so the ropes' pull on it acts as in real
+-- flight and a rope that pulls too hard drags it off its path. (The first version set its speed every frame, which
+-- undid the ropes' pull on it, and the bug never showed.) Run in each of whip_rope's engines (Classic and XPBD), or
+-- once on a whip_rope with one (main), so the branches can be put side by side.
 --
 -- BOTH games record every frame what they see (client/rope_lift_kit.lua): the chopper and the truck, which game owns
--- each, how close the truck comes to the chopper's belly and how fast it rises toward it, each rope's stretch and
--- pull where whip_rope says (its GetRopeState: not on main), and what whip_rope's server told each game meanwhile
--- (which cars to keep, the lag of a rope two games move). Every number of every run goes into
+-- each, how close the truck comes to the chopper's belly and how fast it rises toward it, how far the chopper was
+-- dragged off its path, the force the truck felt (from its change of speed: on main too), what each weighs, each
+-- rope's stretch and pull where whip_rope says (its GetRopeState: not on main), and what whip_rope's server told each
+-- game meanwhile (which cars to keep, the lag of a rope two games move). Every number of every run goes into
 -- rope_lift_results.json in this resource's folder, merged with the runs before it (main's and the branch's kept
 -- side by side), and a summary into the server console.
 --
--- The check: the truck is carried, and never flies up into the chopper (its middle never within NEAR_BELLY of the
--- belly, never above it), as the game that moves the truck sees it.
+-- The checks: the truck is carried; it never flies up into the chopper (its middle never within NEAR_BELLY of the
+-- belly, never above it), as the game that moves the truck sees it; and the ropes never drag the chopper more than
+-- SINK_MOST under its path.
 
 local HELI, TRUCK = 'cargobob5', 'caracara'
 local ROPE_LENGTH = 8.0
@@ -39,6 +43,8 @@ local SETTLE_S = 2.0          -- the ropes hang before the chopper moves
 local NEAR_BELLY = 3.0        -- m: the truck's middle this close to the chopper's belly is a hit
 local UNDER_BELLY = -1.0      -- m: and its middle never higher than this under the belly
 local CARRIED = 10.0          -- m: the truck was lifted at least this high (it climbs 30 m with the chopper)
+local SINK_MOST = 4.0         -- m: the ropes drag the chopper no further than this under its path (it has 1 g to spare)
+local FLY = 'force'           -- how the chopper is flown ('force'; 'rails' sets its speed every frame, as at first)
 
 local PAUSE_MS = 200
 local AFTER_RUN_MS = 400
@@ -136,16 +142,29 @@ local function viewLine(v)
     if v.error then return 'failed: ' .. tostring(v.error) end
     local ropes = v.stretchMax and v.stretchMax > -1 and ('; ropes: stretch at most %.0f%%, pull at most %d N, pulling %.0f%% of frames'):format(
         v.stretchMax * 100, v.pullMax or 0, (v.pullingShare or 0) * 100) or ''
-    return ('owns the truck %.0f%% of frames (%d changes), the chopper %.0f%% | closest to the belly %.2f m, its middle at most %.2f m under it, fastest up toward it %.2f m/s | carried %.1f m up (%.1f at the end)%s | %.0f fps%s'):format(
+    -- (felt: only while this game moved the truck, off the ground)
+    local felt = v.feltUpMean and (' | the truck felt up to %.1f kN up (%.1f kN on average; it weighs %.1f kN)'):format(
+        (v.feltUpMax or 0) / 1000, v.feltUpMean / 1000, (v.weightTruck or 0) / 1000) or ''
+    local path = (v.sinkMax and v.sinkMax > 0) and (' | the chopper dragged up to %.2f m under its path, %.2f m off it'):format(
+        v.sinkMax, v.offMax or 0) or ''
+    return ('owns the truck %.0f%% of frames (%d changes), the chopper %.0f%% | closest to the belly %.2f m, its middle at most %.2f m under it, fastest up toward it %.2f m/s | carried %.1f m up (%.1f at the end)%s%s%s | %.0f fps%s'):format(
         (v.truckMineShare or 0) * 100, v.truckFlips or 0, (v.heliMineShare or 0) * 100, v.closest or 0, -(v.highest or 0),
-        v.fastestUp or 0, v.liftMax or 0, v.liftEnd or 0, ropes, v.fps or 0,
+        v.fastestUp or 0, v.liftMax or 0, v.liftEnd or 0, felt, path, ropes, v.fps or 0,
         v.hitAt and (' | HIT the chopper at %.1f s'):format(v.hitAt.t) or '')
 end
 
+--- What each weighs, in a line: by its handling, and as whip_rope reckons it (the refactor).
+local function massLine(v)
+    if type(v) ~= 'table' or v.error then return '' end
+    local rm = type(v.ropeMass) == 'table' and v.ropeMass or {}
+    return ('masses: truck %s kg (whip_rope %s), chopper %s kg (whip_rope %s)'):format(tostring(v.massTruck),
+        tostring(rm.truck or '-'), tostring(v.massHeli), tostring(rm.heli or '-'))
+end
+
 local function say(m)
-    print(('[whip_test] rope lift, %s (whip_rope %s, %s): pings pilot %s ms, gunner %s ms; gunner in seat %s%s'):format(
-        m.key, tostring(m.whipRope), m.branch, tostring(m.pings.after.pilot), tostring(m.pings.after.gunner), tostring(m.seat.seat),
-        m.seat.turret and ' (the gun)' or ' (no gun seat found)'))
+    print(('[whip_test] rope lift, %s (whip_rope %s, %s, flown by %s): pings pilot %s ms, gunner %s ms; gunner in seat %s%s; %s'):format(
+        m.key, tostring(m.whipRope), m.branch, tostring(m.fly), tostring(m.pings.after.pilot), tostring(m.pings.after.gunner),
+        tostring(m.seat.seat), m.seat.turret and ' (the gun)' or ' (no gun seat found)', massLine(m.pilot)))
     print('[whip_test]   pilot\'s game:  ' .. viewLine(m.pilot))
     print('[whip_test]                   ' .. heardLine(m.heard.pilot, m.truckNet))
     print('[whip_test]   gunner\'s game: ' .. viewLine(m.gunner))
@@ -226,7 +245,7 @@ local function run(pilot, ctx, key, engine)
     Wait(PAUSE_MS)
 
     local args = { heli = hnet, truck = tnet, ropes = ids, start = lay.heli, bellyZ = lay.bellyZ, path = PATH,
-                   seconds = FLIGHT_S, settle = SETTLE_S, hasState = ctx.hasState, engine = engine, seat = seat.seat }
+                   seconds = FLIGHT_S, settle = SETTLE_S, hasState = ctx.hasState, engine = engine, seat = seat.seat, fly = FLY }
     local before = { pilot = GetPlayerPing(pilot), gunner = GetPlayerPing(gunner) }
     local timeout = math.floor((SETTLE_S + FLIGHT_S + 45) * 1000)
     -- The gunner's game watches (from when the ropes are there, a little longer than the flight); the pilot's flies
@@ -254,7 +273,7 @@ local function run(pilot, ctx, key, engine)
     Wait(AFTER_RUN_MS)
 
     local m = {
-        key = key, engine = engine or 'main', at = os.date('%Y-%m-%d %H:%M:%S'),
+        key = key, engine = engine or 'main', at = os.date('%Y-%m-%d %H:%M:%S'), fly = FLY,
         whipRope = GetResourceMetadata('whip_rope', 'version', 0) or '?',
         branch = ctx.hasState and 'two engines (the refactor)' or 'one engine (main)',
         heli = HELI, truck = TRUCK, ropeLength = ROPE_LENGTH, truckNet = tnet, heliNet = hnet,
@@ -271,10 +290,17 @@ local function run(pilot, ctx, key, engine)
     return m
 end
 
---- The checks on a run: the truck carried, never into the chopper, as the game that moved it most saw it.
+--- The checks on a run: the truck carried, never into the chopper, as the game that moved it most saw it; the
+--- chopper never dragged far off its path (the pilot's game flies it).
 local function check(m)
     local mover, who = m.pilot, 'the pilot\'s game'
     if (m.gunner.truckMineShare or 0) > (m.pilot.truckMineShare or 0) then mover, who = m.gunner, 'the gunner\'s game' end
+    -- (the chopper first: dragged down onto the truck, it is what a pilot sees as the truck flying up into it)
+    if m.fly == 'force' then
+        assertTrue((m.pilot.sinkMax or 0) <= SINK_MOST,
+            ('%s: the ropes never dragged the chopper more than %.0f m under its path (%.2f m under, %.2f m off it, at most; the truck felt up to %.1f kN, it weighs %.1f kN)'):format(
+                m.key, SINK_MOST, m.pilot.sinkMax or 0, m.pilot.offMax or 0, (mover.feltUpMax or 0) / 1000, (mover.weightTruck or 0) / 1000))
+    end
     assertTrue((mover.liftMax or 0) >= CARRIED,
         ('%s: the truck was carried up (%.1f m, as %s saw it)'):format(m.key, mover.liftMax or 0, who))
     assertTrue(not mover.hitAt and (mover.closest or 0) >= NEAR_BELLY and (mover.highest or 0) <= UNDER_BELLY,
@@ -358,7 +384,8 @@ RegisterTestModule({
                     local m = all[key]
                     if type(m) == 'table' then
                         any = true
-                        print(('[whip_test] rope lift, %s, run %s:'):format(key, tostring(m.at)))
+                        print(('[whip_test] rope lift, %s, run %s, flown by %s; %s:'):format(key, tostring(m.at),
+                            tostring(m.fly or 'rails'), massLine(m.pilot)))
                         print('[whip_test]   pilot\'s game:  ' .. viewLine(m.pilot))
                         print('[whip_test]   gunner\'s game: ' .. viewLine(m.gunner))
                     end

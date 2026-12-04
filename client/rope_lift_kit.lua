@@ -3,11 +3,13 @@
 -- (server/tests/94_rope_lift.lua)
 -- ============================================
 --
--- Asked of BOTH players' games: the tester flies the chopper (its speed set every frame along a fixed path, so every
--- run flies the same), the second player rides at the truck's gun. Each game records, every frame, what it sees: the
--- chopper and the truck, who owns each, each rope's stretch and pull where whip_rope says (GetRopeState: not on main),
--- and what whip_rope's server told it meanwhile (which cars it is to keep, the lag of a rope two games move, the
--- other game's view of the far end). Every answer is plain data; the server puts both games' records side by side.
+-- Asked of BOTH players' games: the tester flies the chopper along a fixed path (pushed toward it every frame with no
+-- more than a heavy-lift chopper has to spare, so the ropes' pull on it acts as in real flight: FLOWN BY FORCE, below),
+-- the second player rides at the truck's gun. Each game records, every frame, what it sees: the chopper and the truck,
+-- who owns each, how far the chopper was dragged off its path, the force the truck felt (from its change of speed: both
+-- branches), each rope's stretch and pull and the masses where whip_rope says (GetRopeState: not on main), and what
+-- whip_rope's server told it meanwhile (which cars it is to keep, the lag of a rope two games move, the other game's
+-- view of the far end). Every answer is plain data; the server puts both games' records side by side.
 
 local ASK = DirectorKitAsk
 
@@ -234,7 +236,18 @@ local function recorder(a, heli, truck)
     local nextSample = 0.0
     local liftZ = nil   -- the truck's height at the start: how high it was carried
 
-    function rec.step(t, fdt)
+    -- What each weighs, as its handling says (both branches), and as whip_rope reckons it (GetRopeState: the refactor)
+    local mT = GetVehicleHandlingFloat(truck, 'CHandlingData', 'fMass') or 0.0
+    local mH = GetVehicleHandlingFloat(heli, 'CHandlingData', 'fMass') or 0.0
+    rec.massTruck, rec.massHeli, rec.ropeMass = mT, mH, false
+    -- WHAT EACH FELT, over each sample's window (SAMPLE_S): the truck's force from its change of speed, m (a + g) (the
+    -- rope's pull and the air: all that holds it up); the chopper's change of speed beside what the flying asked of it
+    -- (the difference is the ropes, and GTA's own rotor)
+    local win = nil
+    rec.sinkMax, rec.offMax = 0.0, 0.0
+    rec.feltMax, rec.feltSum, rec.feltN = 0.0, 0.0, 0
+
+    function rec.step(t, fdt, fly)
         rec.frames, rec.seconds = rec.frames + 1, rec.seconds + fdt
         local hp, hv = GetEntityCoords(heli), GetEntityVelocity(heli)
         local tp, tv = GetEntityCoords(truck), GetEntityVelocity(truck)
@@ -273,6 +286,7 @@ local function recorder(a, heli, truck)
             local row = false
             if s then
                 rec.engine = s.engine or rec.engine
+                if not rec.ropeMass then rec.ropeMass = { heli = s.originMass or false, truck = s.tailMass or false } end
                 if s.stretch > rec.stretchMax then rec.stretchMax = s.stretch end
                 local p = math.max(s.originPull or 0.0, s.tailPull or 0.0)
                 if p > rec.pullMax then rec.pullMax = p end
@@ -291,14 +305,45 @@ local function recorder(a, heli, truck)
         end
         if pulling then rec.pullingFrames = rec.pullingFrames + 1 end
 
+        -- The chopper against its path (the pilot's game, flying it): how far under it and off it the ropes dragged it
+        local sink, off = false, false
+        if fly and fly.want then
+            sink = fly.want.z - hp.z
+            local ox, oy = fly.want.x - hp.x, fly.want.y - hp.y
+            off = math.sqrt(ox * ox + oy * oy)
+            if sink > rec.sinkMax then rec.sinkMax = sink end
+            if off > rec.offMax then rec.offMax = off end
+        end
+        if win and fly and fly.cmd then
+            win.cmd, win.cmdT = win.cmd + fly.cmd * fdt, win.cmdT + fdt
+        end
+
         if t >= nextSample then
             nextSample = nextSample + SAMPLE_S
+            -- What each felt over the window just ended
+            local felt, ah, cmd = false, false, false
+            if win and t - win.t > 1e-3 then
+                local dtw = t - win.t
+                local aT = (tv - win.tv) / dtw
+                local aH = (hv - win.hv) / dtw
+                local upForce = mT * (aT.z + 9.81)
+                felt = { math.floor(mT * aT.x + 0.5), math.floor(mT * aT.y + 0.5), math.floor(upForce + 0.5) }
+                ah = v3(aH)
+                if win.cmdT > 0 then cmd = v3(win.cmd / win.cmdT) end
+                -- (only what this game moves is the truck's own motion; a copy of another game's is smoothed)
+                if mineT and lift > 2.0 then
+                    if upForce > rec.feltMax then rec.feltMax = upForce end
+                    rec.feltSum, rec.feltN = rec.feltSum + upForce, rec.feltN + 1
+                end
+            end
+            win = { t = t, tv = tv, hv = hv, cmd = vector3(0.0, 0.0, 0.0), cmdT = 0.0 }
             local rot = GetEntityRotation(truck, 2)
             rec.series[#rec.series + 1] = {
                 t = r2(t), nt = GetNetworkTimeAccurate(),
                 hp = v3(hp - start), hv = v3(hv), tp = v3(tp - start), tv = v3(tv), rot = { r2(rot.x), r2(rot.y) },
                 d = r2(d), up = r2(up), own = mineT and 1 or 0, hown = mineH and 1 or 0, lift = r2(lift),
                 fps = fdt > 0 and math.floor(1.0 / fdt + 0.5) or 0, ropes = ropes,
+                felt = felt, ah = ah, cmd = cmd, sink = sink and r2(sink) or false, off = off and r2(off) or false,
             }
         end
     end
@@ -312,6 +357,10 @@ local function recorder(a, heli, truck)
             truckFlips = rec.truckFlips, truckFlipAt = rec.truckFlipAt, seatedShare = r3(rec.seatedFrames / n),
             stretchMax = r3(rec.stretchMax), pullMax = math.floor(rec.pullMax + 0.5), tensionMax = math.floor(rec.tensionMax + 0.5),
             pullingShare = r3(rec.pullingFrames / n), hitAt = rec.hitAt, liftMax = r2(rec.liftMax), liftEnd = r2(rec.liftEnd),
+            massTruck = r2(rec.massTruck), massHeli = r2(rec.massHeli), ropeMass = rec.ropeMass,
+            weightTruck = math.floor(rec.massTruck * 9.81 + 0.5),
+            feltUpMax = math.floor(rec.feltMax + 0.5), feltUpMean = rec.feltN > 0 and math.floor(rec.feltSum / rec.feltN + 0.5) or false,
+            sinkMax = r2(rec.sinkMax), offMax = r2(rec.offMax),
             series = rec.series,
         }
     end
@@ -331,20 +380,35 @@ local function ropesHere(a)
     end, 15000) == true
 end
 
---- How fast the path has the chopper go `t` seconds into the flight: along its heading and up (m/s).
---- path = { { to = s (the leg ends), along = m/s at its end, up = m/s }, ... }: each leg's speed along eases linearly
---- from the last leg's to its own.
+--- How fast the path has the chopper go `t` seconds into the flight: along its heading and up (m/s), and how fast
+--- it speeds up along it (m/s²). path = { { to = s (the leg ends), along = m/s at its end, up = m/s }, ... }: each
+--- leg's speed along eases linearly from the last leg's to its own.
 local function legSpeeds(path, t)
     local from, prevAlong = 0.0, 0.0
     for _, leg in ipairs(path) do
         if t < leg.to then
-            local k = (t - from) / math.max(1e-3, leg.to - from)
-            return prevAlong + (leg.along - prevAlong) * k, leg.up
+            local span = math.max(1e-3, leg.to - from)
+            local k = (t - from) / span
+            return prevAlong + (leg.along - prevAlong) * k, leg.up, (leg.along - prevAlong) / span
         end
         from, prevAlong = leg.to, leg.along
     end
-    return prevAlong, 0.0
+    return prevAlong, 0.0, 0.0
 end
+
+-- FLOWN BY FORCE (a.fly == 'force'): the chopper pushed toward the path as a pilot flies it, with no more than a
+-- heavy-lift chopper has to spare (its weight left out: gravity off, so these are what it has beyond hovering). The
+-- pushes are impulses (ApplyForceToEntity, as whip_rope pushes), so the ropes' pull on it acts as in real flight: pulled
+-- harder than it can push back, it is dragged off its path, and the record shows how far. (Flown on rails, its speed set
+-- every frame, the first version of this test undid the ropes' pull on it every frame.)
+local LIFT_SPARE = 9.81       -- m/s²: up, beyond hovering (1 g to spare)
+local DROP_MOST = 9.81        -- m/s²: down
+local SIDE_MOST = 8.0         -- m/s²: along and across
+local TAU = 0.5               -- s: how quickly it closes on the speed it wants
+local KP, KI = 0.8, 0.15      -- 1/s, 1/s²: back onto the path (where it should be, and what it has been off by)
+local I_MOST = 5.0            -- m·s: the most the "off by" is kept
+local IMPULSE_FELT = 0.5      -- (whip_rope's reckoning: a vehicle feels half of an impulse; the pull back onto the path
+                              -- makes up any error in it)
 
 --- The tester's game: the run, flying the chopper. a = { heli, truck (netIds), ropes, start, bellyZ, path, seconds,
 --- settle, hasState, engine }. The chopper's speed is set every frame (no gravity), the path it should be on kept by
@@ -364,21 +428,47 @@ ASK.ropeLiftFly = function(a)
     if SetEntityHasGravity then SetEntityHasGravity(heli, false) end
     local rec = recorder({ heli = a.heli, ropes = a.ropes, start = a.start, bellyZ = a.bellyZ }, heli, truck)
     local seconds = tonumber(a.seconds) or 30.0
+    local byForce = a.fly == 'force'
+    -- (Flown by force, the engine is off: GTA's rotor lifts a chopper by itself every frame, and with its weight left out
+    -- that lift would be on top of what it has to spare. Off, only the flying and the ropes push it; the blades stand.)
+    if byForce then SetVehicleEngineOn(heli, false, true, true) end
     local t0 = GetGameTimer()
     local along, rise = 0.0, 0.0
+    local ix, iy, iz = 0.0, 0.0, 0.0   -- what it has been off the path by, over time (m·s)
+    local function clampI(v) return math.max(-I_MOST, math.min(I_MOST, v)) end
     local ok, err = pcall(function()
         while true do
             local t = (GetGameTimer() - t0) / 1000.0
             if t >= seconds then break end
             local fdt = GetFrameTime()
-            local va, vu = legSpeeds(a.path, t)
+            local va, vu, aa = legSpeeds(a.path, t)
             along, rise = along + va * fdt, rise + vu * fdt
             local want = at + vector3(fx * along, fy * along, rise)
             local p = GetEntityCoords(heli)
-            local k = 1.5   -- (1/s: back onto the path)
-            SetEntityVelocity(heli, fx * va + (want.x - p.x) * k, fy * va + (want.y - p.y) * k, vu + (want.z - p.z) * k)
+            local cmd = nil
+            if byForce then
+                local v = GetEntityVelocity(heli)
+                local ex, ey, ez = want.x - p.x, want.y - p.y, want.z - p.z
+                ix, iy, iz = clampI(ix + ex * fdt), clampI(iy + ey * fdt), clampI(iz + ez * fdt)
+                -- the speed it wants (the path's, and back onto it), closed on over TAU, plus the path's own speeding up
+                local wx = fx * va + ex * KP + ix * KI
+                local wy = fy * va + ey * KP + iy * KI
+                local wz = vu + ez * KP + iz * KI
+                local cx = (wx - v.x) / TAU + fx * aa
+                local cy = (wy - v.y) / TAU + fy * aa
+                local cz = (wz - v.z) / TAU
+                local side = math.sqrt(cx * cx + cy * cy)
+                if side > SIDE_MOST then cx, cy = cx * SIDE_MOST / side, cy * SIDE_MOST / side end
+                cz = math.max(-DROP_MOST, math.min(LIFT_SPARE, cz))
+                local k = fdt / IMPULSE_FELT
+                ApplyForceToEntity(heli, 1, cx * k, cy * k, cz * k, 0.0, 0.0, 0.0, 0, false, true, true, false, true)
+                cmd = vector3(cx, cy, cz)
+            else
+                local k = 1.5   -- (1/s: back onto the path)
+                SetEntityVelocity(heli, fx * va + (want.x - p.x) * k, fy * va + (want.y - p.y) * k, vu + (want.z - p.z) * k)
+            end
             SetEntityRotation(heli, 0.0, 0.0, heading, 2, true)
-            rec.step(t, fdt)
+            rec.step(t, fdt, { want = want, cmd = cmd })
             Wait(0)
         end
     end)

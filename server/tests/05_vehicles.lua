@@ -542,7 +542,8 @@ RegisterTestModule({
                 -- simply "the first empty one".
                 local keySlot
                 for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-                    if (not def.accepts or def.accepts == 'vehicle_key') and (not keySlot or slot > keySlot)
+                    if (AccessoryTakesAnything(def) or def.keys or AccessoryAccepts(def, 'vehicle_key'))
+                        and (not keySlot or slot > keySlot)
                         and not exports.whip_core:GetItemAt(PocketAddr(source, 'accessory', slot)) then
                         keySlot = slot
                     end

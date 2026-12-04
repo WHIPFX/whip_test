@@ -106,7 +106,7 @@ RegisterTestModule({
                 -- per-slot rule it refused for the item type instead, passing without weight being asked.
                 local target
                 for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-                    if not def.accepts and (not target or slot < target) then target = slot end
+                    if AccessoryTakesAnything(def) and (not target or slot < target) then target = slot end
                 end
                 assertNotNil(target, 'the accessory strip has an untyped slot to test weight on')
 
@@ -138,7 +138,7 @@ RegisterTestModule({
                 -- StoreGive), give and AddItem's fallback could all put anything in the phone slot.
                 local typed
                 for slot, def in pairs(exports.whip_core:GetAccessorySlots() or {}) do
-                    if def.accepts and def.accepts ~= FIXTURE then typed = slot break end
+                    if not AccessoryTakesAnything(def) and not AccessoryAccepts(def, FIXTURE) then typed = slot break end
                 end
                 assertNotNil(typed, 'the accessory strip has a typed slot')
 

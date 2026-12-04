@@ -66,7 +66,8 @@ local started = {}
 function DK.stopAll()
     for id in pairs(started) do
         local r = DK.result(id)
-        if r and r.status == 'running' then DK.steer(id, 'end', nil, 'whip_test: the test before it did not end it') end
+        -- (false, not nil, for the outcome: a nil before the reason would lose the reason on FiveM Enhanced.)
+        if r and r.status == 'running' then DK.steer(id, 'end', false, 'whip_test: the test before it did not end it') end
     end
     waitFor(function()
         for id in pairs(started) do
@@ -78,13 +79,26 @@ function DK.stopAll()
     started = {}
 end
 
+--- TestDirectorScenario, once more after ending a test of ours that is in the way. A start whose call answered with an
+--- error (the caller's side, while whip_core ran the test on) leaves a test the kit never learned the id of; whip_core
+--- hands it back with the refusal. Ended so one lost start fails one test, not every Director test after it.
+local function startTest(doc, opts)
+    local r, why, inTheWay = exports.whip_core:TestDirectorScenario(doc, opts)
+    if r == false and inTheWay then
+        DK.steer(inTheWay, 'end', false, 'whip_test: a test whose start was lost')
+        DK.over(inTheWay, 15000)
+        r, why = exports.whip_core:TestDirectorScenario(doc, opts)
+    end
+    return r, why
+end
+
 --- Run a scenario as the tester's Test and wait for its end: its result (status, reason, vars, fired, steps...).
 --- opts: TestDirectorScenario's (seconds, vars, steer).
 function DK.run(source, doc, opts)
     DK.stopAll()
     opts = opts or {}
     opts.player = source
-    local r, why = exports.whip_core:TestDirectorScenario(doc, opts)
+    local r, why = startTest(doc, opts)
     if r == false then refused(why) end
     assertType(r, 'table', 'the test run started (' .. tostring(why) .. ')')
     return r
@@ -96,7 +110,7 @@ function DK.start(source, doc, opts)
     opts = opts or {}
     opts.player = source
     opts.wait = false
-    local r, why = exports.whip_core:TestDirectorScenario(doc, opts)
+    local r, why = startTest(doc, opts)
     if r == false then refused(why) end
     assertType(r, 'table', 'the test run started (' .. tostring(why) .. ')')
     started[r.runId] = true
@@ -146,7 +160,7 @@ end
 function DK.stop(runId)
     if not runId then return end
     local r = DK.result(runId)
-    if r and r.status == 'running' then DK.steer(runId, 'end', nil, 'whip_test is done with it') end
+    if r and r.status == 'running' then DK.steer(runId, 'end', false, 'whip_test is done with it') end
     DK.over(runId, 8000)
 end
 

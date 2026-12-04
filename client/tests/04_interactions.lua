@@ -166,7 +166,8 @@ RegisterClientTestModule({
                 assertFalse(why, 'added: the second answer is false (not nil, so the warnings cross the export)')
                 assertType(warnings, 'table', 'a third answer: the warnings')
                 local all = table.concat(type(warnings) == 'table' and warnings or {}, ' | ')
-                for _, says in ipairs({ "lable is not a field — use 'label'", "distance is not a field — use 'reach'",
+                -- (`distance`, as other target resources spell it, is read as `reach` and said so.)
+                for _, says in ipairs({ "lable is not a field — use 'label'", "distance: read as 'reach'",
                                         "at.ofset is not a field — use 'offset'", 'got 10, so 4 is used',
                                         "focusMode is 'aim' or 'near'" }) do
                     assertTrue(has(all, says), ('it says "%s" (got: %s)'):format(says, all))

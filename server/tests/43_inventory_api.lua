@@ -221,18 +221,18 @@ RegisterTestModule({
                 assertTrue(exports.whip_core:FlushActivityLog(), 'earlier rows out before clearing')
                 clearLogsOf(ITEM)
 
-                local where, err = exports.whip_core:AddItem(source, ITEM, 1, nil, { reason = 't43 reason' })
+                local where, err = exports.whip_core:AddItem(source, ITEM, 1, false, { reason = 't43 reason' })
                 assertEqual(where, 'inventory', ('into the pockets, and it says so (got %s, %s)'):format(tostring(where), tostring(err)))
                 assertTrue(exports.whip_core:FlushActivityLog(), 'flushed')
                 assertDbScalar('SELECT COUNT(*) FROM `activity_log` WHERE `itemKey` = ? AND `detail` = ?',
                     { ITEM, 't43 reason · by whip_test' }, 1, 'the reason reached the log, beside who asked')
 
-                local strip, stripErr = exports.whip_core:AddItem(source, ITEM, 1, nil, { pocket = 'bogus' })
+                local strip, stripErr = exports.whip_core:AddItem(source, ITEM, 1, false, { pocket = 'bogus' })
                 assertFalse(strip, 'a pocket that does not exist is refused')
                 assertNotNil(stripErr, 'with a reason')
 
                 -- Heavier than any pocket: it cannot fit.
-                local none, noneErr = exports.whip_core:AddItem(source, HEAVY, 1, nil, { noDrop = true })
+                local none, noneErr = exports.whip_core:AddItem(source, HEAVY, 1, false, { noDrop = true })
                 assertFalse(none, 'noDrop: refused')
                 assertNotNil(noneErr, 'noDrop: with the reason it did not fit')
                 assertEqual(#groundRowsOf(HEAVY), 0, 'noDrop: nothing on the ground')
@@ -291,7 +291,7 @@ RegisterTestModule({
                 assertEqual(m.b, 3, 'and changed the one passed')
                 assertEqual(m.uid, uid, 'and kept the uid')
 
-                assertTrue(exports.whip_core:SetItemMetadata(addr, nil, { remove = { 'b' } }), 'removed')
+                assertTrue(exports.whip_core:SetItemMetadata(addr, false, { remove = { 'b' } }), 'removed')
                 m = exports.whip_core:GetItemAt(addr).metadata
                 assertNil(m.b, 'remove took the key away')
                 assertEqual(m.a, 1, 'and left the rest')
@@ -483,7 +483,7 @@ RegisterTestModule({
                 RemoveAllOf(source, ITEM)
                 local mark = #_events
 
-                assertOk(exports.whip_core:AddItem(source, ITEM, 2, nil, 'ev test'), nil, 'given')
+                assertOk(exports.whip_core:AddItem(source, ITEM, 2, false, 'ev test'), nil, 'given')
                 local add = waitFor(function()
                     for _, e in ipairs(eventsFor(mark, ITEM)) do if e.kind == 'added' then return e end end
                 end, 2000)

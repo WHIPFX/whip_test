@@ -216,16 +216,17 @@ RegisterTestModule({
             end,
         },
         {
-            name = 'Rows born through the export or the coords form are NOT flagged',
+            name = 'Rows born through the export are NOT flagged, even when asked to be',
             fn = function(source, ctx)
-                -- The export is deliberately 8 args — a satellite drop can never
-                -- accidentally mint an exact-placement row, and the coords form
-                -- explicitly refuses to thread the flag.
+                -- The export's table has no `placed` field, so a satellite drop can never mint an
+                -- exact-placement row: one asking for it is an ordinary drop.
                 clearRows()
-                local a, whyA = exports.whip_core:CreateGroundItem(ITEM, 1, { tag = 'drop' }, ctx.x, ctx.y, ctx.z, 0.0, nil)
-                assertOk(a, whyA, 'the positional form created a row')
-                local b, whyB = exports.whip_core:CreateGroundItem(ITEM, 1, vector3(ctx.x + 1.0, ctx.y, ctx.z), { tag = 'coords' })
-                assertOk(b, whyB, 'the coords form created a row')
+                local a, whyA = exports.whip_core:CreateGroundItem({ item = ITEM, amount = 1,
+                    coords = vector3(ctx.x, ctx.y, ctx.z), metadata = { tag = 'drop' } })
+                assertOk(a, whyA, 'a drop created a row')
+                local b, whyB = exports.whip_core:CreateGroundItem({ item = ITEM, amount = 1,
+                    coords = vector3(ctx.x + 1.0, ctx.y, ctx.z), metadata = { tag = 'asks' }, placed = true })
+                assertOk(b, whyB, 'a drop asking to be placed created a row')
 
                 local rows = placedRows()
                 assertEqual(#rows, 2, 'both drops created rows')

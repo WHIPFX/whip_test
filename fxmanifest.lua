@@ -17,6 +17,8 @@ whip_interior_themes 'v1'
 -- The /test menu's sections: which test modules each card runs. Both halves need it — the server
 -- runs its modules by section, and so does the client.
 shared_scripts {
+    -- First: every Citizen.Await here goes through it (shared/await_probe.lua says why).
+    'shared/await_probe.lua',
     'shared/sections.lua',
     -- whip's satellite helper (Whip.register / call / ready), included the way any resource
     -- includes it — module 46 tests it from here.

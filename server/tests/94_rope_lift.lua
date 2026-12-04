@@ -160,9 +160,11 @@ local function viewLine(v)
         (v.feltUpMax or 0) / 1000, v.feltUpMean / 1000, (v.weightTruck or 0) / 1000) or ''
     local path = (v.sinkMax and v.sinkMax > 0) and (' | the chopper dragged up to %.2f m under its path, %.2f m off it'):format(
         v.sinkMax, v.offMax or 0) or ''
-    return ('owns the truck %.0f%% of frames (%d changes), the chopper %.0f%% | closest to the belly %.2f m, its middle at most %.2f m under it, fastest up toward it %.2f m/s | carried %.1f m up (%.1f at the end)%s%s%s | %.0f fps%s'):format(
+    -- (the pilot's game: how much of the run the engine ran)
+    local engine = v.engineShare and (' | engine ran %.0f%% of it'):format(v.engineShare * 100) or ''
+    return ('owns the truck %.0f%% of frames (%d changes), the chopper %.0f%% | closest to the belly %.2f m, its middle at most %.2f m under it, fastest up toward it %.2f m/s | carried %.1f m up (%.1f at the end)%s%s%s%s | %.0f fps%s'):format(
         (v.truckMineShare or 0) * 100, v.truckFlips or 0, (v.heliMineShare or 0) * 100, v.closest or 0, -(v.highest or 0),
-        v.fastestUp or 0, v.liftMax or 0, v.liftEnd or 0, felt, path, ropes, v.fps or 0,
+        v.fastestUp or 0, v.liftMax or 0, v.liftEnd or 0, felt, path, ropes, engine, v.fps or 0,
         v.hitAt and (' | HIT the chopper at %.1f s'):format(v.hitAt.t) or '')
 end
 

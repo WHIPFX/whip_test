@@ -187,6 +187,12 @@ end
 ASK.ropeLiftHold = function(a)
     local heli = waitEntity(a.heli, 20000)
     if not heli then return { error = 'the chopper never reached this game' } end
+    -- The engine running BEFORE the tester sits in: whip_core takes a vehicle's engine as it finds it when its driver
+    -- gets in, and puts that back every half second (client/vehicles.lua's ignition). Started after they sat in, it
+    -- was turned off again under them (the first flights by hand, 5 Dec).
+    own(heli)
+    SetVehicleEngineOn(heli, true, true, false)
+    local running = waitFor(function() return yes(GetIsVehicleEngineRunning(heli)) or nil end, 3000) == true
     local ped = PlayerPedId()
     ClearPedTasksImmediately(ped)
     FreezeEntityPosition(ped, false)
@@ -200,7 +206,7 @@ ASK.ropeLiftHold = function(a)
     SetEntityVelocity(heli, 0.0, 0.0, 0.0)
     SetVehicleEngineOn(heli, true, true, false)
     if SetHeliBladesFullSpeed then SetHeliBladesFullSpeed(heli) end
-    return { seated = sat == true, owned = owned }
+    return { seated = sat == true, owned = owned, engineRunning = running }
 end
 
 --- A player out of whatever they sit in and on the ground at a.home (x, y, z, heading).
@@ -235,7 +241,7 @@ local function recorder(a, heli, truck)
         closest = 1e9, highest = -1e9, fastestUp = -1e9, fastestApart = 0.0, fastest = 0.0,
         truckMine = 0, heliMine = 0, truckFlips = 0, truckFlipAt = {}, seatedFrames = 0,
         stretchMax = -1.0, pullMax = 0.0, tensionMax = 0.0, pullingFrames = 0, hitAt = false, engine = false,
-        liftMax = 0.0, liftEnd = 0.0,
+        liftMax = 0.0, liftEnd = 0.0, engineFrames = 0,
         series = {},
     }
     local lastMine = nil
@@ -281,6 +287,7 @@ local function recorder(a, heli, truck)
         end
         lastMine = mineT
         if a.seat and GetPedInVehicleSeat(truck, a.seat) == PlayerPedId() then rec.seatedFrames = rec.seatedFrames + 1 end
+        if a.pilot and yes(GetIsVehicleEngineRunning(heli)) then rec.engineFrames = rec.engineFrames + 1 end
         if not rec.hitAt and d < NEAR_BELLY then rec.hitAt = { t = r2(t), d = r2(d), up = r2(up), relUp = r2(relUp) } end
 
         -- The ropes, as whip_rope has them on this game (refactor: GetRopeState; false where it says nothing). Each:
@@ -373,6 +380,8 @@ local function recorder(a, heli, truck)
             weightTruck = math.floor(rec.massTruck * 9.81 + 0.5),
             feltUpMax = math.floor(rec.feltMax + 0.5), feltUpMean = rec.feltN > 0 and math.floor(rec.feltSum / rec.feltN + 0.5) or false,
             sinkMax = r2(rec.sinkMax), offMax = r2(rec.offMax),
+            -- (the pilot's game: the share of the run the chopper's engine ran; a run with it off is no flight)
+            engineShare = a.pilot and r3(rec.engineFrames / n) or false,
             series = rec.series,
         }
     end

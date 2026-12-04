@@ -30,6 +30,8 @@ server_scripts {
     'server/runner.lua',
     -- What the Director modules (76 on) build and run their scenarios with: before them.
     'server/director_kit.lua',
+    -- /ropelift (developer mode): the rope lift set up to fly by hand, from the rope lift kit's asks
+    'server/rope_lift_setup.lua',
     'server/tests/*.lua',
     -- Load test. Shares nothing with the suite above except the NUI page, and does nothing at all
     -- until /testload is typed.

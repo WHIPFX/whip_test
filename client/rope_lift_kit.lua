@@ -227,6 +227,25 @@ ASK.ropeLiftDown = function(a)
     return { ok = true }
 end
 
+--- The chopper let go to be flown by hand (/ropelift: server/rope_lift_setup.lua): a countdown on this player's
+--- screen, then its engine running, its own weight. a = { heli, countdown (s) }.
+ASK.ropeLiftRelease = function(a)
+    local heli = waitEntity(a.heli, 10000)
+    if not heli then return { error = 'the chopper is not on this game' } end
+    for left = math.floor(tonumber(a.countdown) or COUNTDOWN_S), 1, -1 do
+        notify(('Rope lift: take the controls. The chopper is let go in %d'):format(left), 1000)
+        Wait(1000)
+    end
+    own(heli)
+    SetVehicleEngineOn(heli, true, true, false)
+    if SetHeliBladesFullSpeed then SetHeliBladesFullSpeed(heli) end
+    if SetVehicleGravity then SetVehicleGravity(heli, true) end
+    if SetEntityHasGravity then SetEntityHasGravity(heli, true) end
+    FreezeEntityPosition(heli, false)
+    notify('Fly it. /ropelift clear takes it all away', 4000)
+    return { ok = true, engineRunning = yes(GetIsVehicleEngineRunning(heli)) }
+end
+
 -- ============================================
 -- The run, recorded on each game
 -- ============================================

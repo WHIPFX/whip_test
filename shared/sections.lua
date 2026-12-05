@@ -64,6 +64,34 @@ TestSections = {
         },
     },
     {
+        id = 'seats', label = 'Seats', icon = '💺',
+        desc = 'The seat engine: players and peds put into seats, moved, taken out and held there, the Director tasks and cards on it, and what else in whip uses it (admin, zones, claims)',
+        modules = {
+            'Seat Engine', 'Director: Seats', 'Seat Engine: Who Uses It',
+        },
+    },
+    {
+        id = 'ropebench', label = 'Rope benchmark', icon = '🪢',
+        desc = 'whip_rope\'s Classic, Verlet and XPBD engines on the same pulls: parked cars, a slack drive, towing, a snagged truck, and what each costs',
+        modules = {
+            'Rope benchmark',
+        },
+    },
+    {
+        id = 'ropelogic', label = 'Rope logic', icon = '🚁',
+        desc = 'whip_rope up in the air, in all three engines: a player hanging under a hovering and a flying chopper, and a rope between two falling cars caught by a rope stretched across the sky',
+        modules = {
+            'Rope logic',
+        },
+    },
+    {
+        id = 'ropelift', label = 'Rope lift (two players)', icon = '🚁',
+        desc = 'A Cargobob lifting a Caracara on four ropes, a second player at its gun',
+        modules = {
+            'Rope lift',
+        },
+    },
+    {
         id = 'money', label = 'Money & Shops', icon = '💰',
         desc = 'Bank accounts, who can use them, paying and refunds, shops and their stock',
         modules = {
@@ -110,7 +138,7 @@ TestSections = {
             'Director API', 'Director: Check', 'Director: Flow', 'Director: Endings', 'Director: Live Runs',
             'Director: Player Cards', 'Director: World Things', 'Director: Goals', 'Director: Conversations',
             'Director: Fail Conditions', 'Director: NPC Tasks', 'Director: Car & Prop Tasks', 'Director: Security',
-            'Director: Fixed Weapons',
+            'Director: Fixed Weapons', 'Director: Animated Props', 'Client: Animated Props',
         },
     },
     {

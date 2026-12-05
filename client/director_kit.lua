@@ -4,9 +4,13 @@
 --
 -- Each ask is answered once, with plain data: where the tester is put, the ground's height, and what this game
 -- sees of a thing a run made (its entity by netId, or a local prop by its model near a point). Every read is
--- guarded: one this game cannot make answers nil, and the test says so.
+-- guarded: one this game cannot make answers nil, and the test says so. The seat modules (server/tests/90_seats.lua)
+-- also ask it to go for a car's wheel as F does, to press the vehicle exit, and whether that exit is held off; the
+-- animated prop modules (server/tests/91_anim_props.lua) what a ped is playing.
 
 local ASK = {}
+-- Other kits add their own asks to it (client/rope_kit.lua)
+DirectorKitAsk = ASK
 
 local function safe(fn, ...)
     local ok, a, b, c = pcall(fn, ...)
@@ -174,6 +178,62 @@ ASK.enter = function(a)
     SetPedIntoVehicle(ped, veh, a.seat or -1)
     Wait(400)
     return { ok = GetVehiclePedIsIn(ped, false) == veh }
+end
+
+--- The tester goes for a car's driver's seat by its door, as F does: a get in to the wheel, answered at once (what
+--- whip_core's seat code then does with it is read from the server).
+ASK.tryWheel = function(a)
+    if not yes(NetworkDoesNetworkIdExist(a.net)) then return { ok = false, why = 'no such car here' } end
+    local veh = NetworkGetEntityFromNetworkId(a.net)
+    if veh == 0 then return { ok = false, why = 'no such car here' } end
+    -- (1: carry on if interrupted; 8: pull out whoever sits there, as F does.)
+    TaskEnterVehicle(PlayerPedId(), veh, 10000, -1, 1.0, 1 | 8, 0)
+    return { ok = true }
+end
+
+--- Is the vehicle exit (F / Y, control 75) held off by a block now? whip_core's own answer (IsControlBlocked): a
+--- control another resource disables one frame at a time cannot be read back here.
+ASK.exitBlocked = function()
+    local ok, blocked = pcall(function() return exports.whip_core:IsControlBlocked(75) end)
+    if not ok then return { error = tostring(blocked) } end
+    return { blocked = blocked == true }
+end
+
+--- The tester presses the vehicle exit (F / Y, control 75) as a player does, for a few frames: whether they are still
+--- in a vehicle a moment later. (A control held by a script cannot be read back reliably from another resource: what
+--- matters is whether the press gets them out.)
+ASK.pressExit = function()
+    local ped = PlayerPedId()
+    local was = GetVehiclePedIsIn(ped, false) ~= 0
+    for _ = 1, 10 do
+        SetControlNormal(0, 75, 1.0)
+        Wait(0)
+    end
+    Wait(2500)
+    return { was = was, inVehicle = GetVehiclePedIsIn(PlayerPedId(), false) ~= 0 }
+end
+
+--- A command typed as the tester (an admin's /car): what they would get typing it, the server's own command included.
+ASK.command = function(a)
+    if type(a) ~= 'table' or type(a.line) ~= 'string' or a.line == '' then return { ok = false, why = 'no command' } end
+    ExecuteCommand(a.line)
+    return { ok = true }
+end
+
+--- What a ped plays (the tester, or one by its netId: `net`): whether it is in a scenario, and which of `clips` (a
+--- dictionary's clip names) it is playing. { exists, scenario, playing = clip or false }.
+ASK.animState = function(a)
+    a = type(a) == 'table' and a or {}
+    local ped = a.net and entityOf({ net = a.net }) or PlayerPedId()
+    if ped == 0 or not yes(DoesEntityExist(ped)) then return { exists = false } end
+    local out = { exists = true, scenario = yes(safe(IsPedActiveInScenario, ped)) == true, playing = false }
+    for _, clip in ipairs(type(a.clips) == 'table' and a.clips or {}) do
+        if type(a.dict) == 'string' and yes(safe(IsEntityPlayingAnim, ped, a.dict, clip, 3)) then
+            out.playing = clip
+            break
+        end
+    end
+    return out
 end
 
 RegisterNetEvent('whip_test:dk:ask', function(token, what, args)

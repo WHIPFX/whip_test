@@ -30,6 +30,8 @@ server_scripts {
     'server/runner.lua',
     -- What the Director modules (76 on) build and run their scenarios with: before them.
     'server/director_kit.lua',
+    -- /ropelift (developer mode): the rope lift set up to fly by hand, from the rope lift kit's asks
+    'server/rope_lift_setup.lua',
     'server/tests/*.lua',
     -- Load test. Shares nothing with the suite above except the NUI page, and does nothing at all
     -- until /testload is typed.
@@ -40,6 +42,10 @@ client_scripts {
     'client/runner.lua',
     -- What the Director modules ask this game: where things are, what they do.
     'client/director_kit.lua',
+    -- What the rope module (server/tests/92_rope.lua) asks this game: after the Director kit, whose asks it adds to.
+    'client/rope_kit.lua',
+    -- What the two-player rope lift (server/tests/94_rope_lift.lua) asks the pilot's and the gunner's games
+    'client/rope_lift_kit.lua',
     'client/tests/*.lua',
     'client/loadtest.lua',
     -- The deliberate cheat: writes watched statebag keys the way a cheat menu would, so

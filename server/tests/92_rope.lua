@@ -472,6 +472,20 @@ local function ropeOn(source, path)
     return item.value == true or item.value == 'true' or item.value == 1
 end
 
+--- A whip_rope setting its settings page does not have, as its config.lua sets it, or nil.
+local function ropeConfig(path)
+    local text = LoadResourceFile('whip_rope', 'config.lua')
+    local env = setmetatable({}, { __index = _G })
+    local chunk = text and load(text, '@whip_rope/config.lua', 't', env)
+    if not chunk or not pcall(chunk) then return nil end
+    local t = rawget(env, 'Config')
+    for part in path:gmatch('[^%.]+') do
+        if type(t) ~= 'table' then return nil end
+        t = t[part]
+    end
+    return t
+end
+
 local function line(m)
     if type(m) ~= 'table' then return 'no run' end
     return ('front %5.2f m  back %5.2f m  stretch max %5.1f%%  pull max %7.0f N mean %6.0f N  node %5.2f m/s (max %5.2f)  spin %4.2f rad/s  at rest %3.0f%%  rope %s us/frame'):format(
@@ -900,9 +914,11 @@ RegisterTestModule({
                 local on, why = ropeOn(source, 'RopeContact.Enabled')
                 if on == nil then skip('whip_rope\'s Other ropes setting cannot be read: ' .. tostring(why)) end
                 if not on then skip('Other ropes is off in whip_rope\'s settings: ropes pass through each other') end
+                -- (on the settings page before whip_rope 1.1.0; in its config.lua since)
                 local carry = ropeOn(source, 'RopeContact.Carry')
+                if carry == nil then carry = ropeConfig('RopeContact.Carry') == true end
                 if not carry then
-                    skip('Ropes take each other\'s weight is off in whip_rope\'s settings: no rope catches another in either engine')
+                    skip('Ropes take each other\'s weight is off (whip_rope\'s RopeContact.Carry): no rope catches another in either engine')
                 end
                 local c = runCatch(source, ctx, 'catch', 'classic')
                 runCatch(source, ctx, 'catch', 'verlet')

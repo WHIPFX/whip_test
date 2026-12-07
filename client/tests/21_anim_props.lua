@@ -63,17 +63,27 @@ RegisterClientTestModule({
                         end
                         if type(e.scene) == 'table' then
                             scenes = scenes + 1
-                            if DoesAnimDictExist(e.dict) ~= 1 and DoesAnimDictExist(e.dict) ~= true then
-                                problems[#problems + 1] = id .. ': no dictionary ' .. tostring(e.dict)
-                            elseif not loadDict(e.dict) then
-                                problems[#problems + 1] = id .. ': ' .. e.dict .. ' did not load'
-                            else
-                                for _, c in ipairs(e.clips or {}) do
+                            -- (A clip may be in a dictionary of its own, a scenario's way in and out: c.dict.)
+                            local loaded = {}   -- [dictionary] = true once it loaded, false once it would not
+                            for _, c in ipairs(e.clips or {}) do
+                                local dict = type(c.dict) == 'string' and c.dict or e.dict
+                                if loaded[dict] == nil then
+                                    if DoesAnimDictExist(dict) ~= 1 and DoesAnimDictExist(dict) ~= true then
+                                        problems[#problems + 1] = id .. ': no dictionary ' .. tostring(dict)
+                                        loaded[dict] = false
+                                    elseif not loadDict(dict) then
+                                        problems[#problems + 1] = id .. ': ' .. dict .. ' did not load'
+                                        loaded[dict] = false
+                                    else
+                                        loaded[dict] = true
+                                    end
+                                end
+                                if loaded[dict] then
                                     local names = { c.clip }
                                     for _, clip in pairs(type(c.props) == 'table' and c.props or {}) do names[#names + 1] = clip end
                                     if type(c.cam) == 'string' then names[#names + 1] = c.cam end   -- (its camera move)
                                     for _, clip in ipairs(names) do
-                                        local len = GetAnimDuration(e.dict, clip)
+                                        local len = GetAnimDuration(dict, clip)
                                         if not len or len <= 0.0 then
                                             problems[#problems + 1] = ('%s: no clip %s'):format(id, clip)
                                         elseif clip == c.clip and math.abs(len - c.len) > 0.1 then
@@ -81,7 +91,9 @@ RegisterClientTestModule({
                                         end
                                     end
                                 end
-                                RemoveAnimDict(e.dict)
+                            end
+                            for dict, ok in pairs(loaded) do
+                                if ok then RemoveAnimDict(dict) end
                             end
                         end
                     end

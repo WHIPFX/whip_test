@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'whip_test'
 description 'Automated test suite for whip_core'
-version '1.0.0'
+version '1.0.1'
 whip_updates 'WHIPFX/whip_test'   -- whip_core checks this repository's releases for a newer version
 
 dependency 'whip_core'
